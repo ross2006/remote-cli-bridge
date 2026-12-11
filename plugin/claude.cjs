@@ -1,9 +1,9 @@
 const crypto = require('node:crypto');
 const readline = require('node:readline');
-const { picker, safeUsage } = require('./wire.cjs');
+const { picker, safeUsage, effortMetadata } = require('./wire.cjs');
 const { ssh } = require('./profiles.cjs');
 
-async function catalog(profile) {
+async function versionOf(profile) {
   const child = await ssh(profile, ['--version']);
   const version = await new Promise((resolve, reject) => {
     let output = '';
@@ -16,26 +16,80 @@ async function catalog(profile) {
       else reject(new Error('Cannot start the remote Claude CLI over SSH.'));
     });
   });
-  return { version, models: profile.models, usage: null };
+  return version;
+}
+
+async function probe(profile) {
+  const child = await ssh(profile, ['--bare', '-p', '--input-format', 'stream-json', '--output-format',
+    'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--tools', '']);
+  const replies = new Map();
+  const io = readline.createInterface({ input: child.stdout });
+  io.on('line', (line) => {
+    if (line.length > 2_000_000) return;
+    try {
+      const packet = JSON.parse(line);
+      const response = packet?.type === 'control_response' && packet.response;
+      if (response?.subtype === 'success' && ['models', 'settings'].includes(response.request_id)) {
+        replies.set(response.request_id, response.response);
+      }
+    } catch {}
+  });
+  try {
+    const exit = await new Promise((resolve) => {
+      const timer = setTimeout(() => child.kill(), 15000);
+      const done = (status) => { clearTimeout(timer); resolve(status); };
+      child.once('close', done);
+      child.once('error', () => done(-1));
+      child.stdin.end([['models', 'initialize'], ['settings', 'get_settings']].map(([request_id, subtype]) =>
+        JSON.stringify({ type: 'control_request', request_id, request: { subtype } })).join('\n') + '\n');
+    });
+    const result = replies.get('models');
+    if (exit !== 0 || !Array.isArray(result?.models)) return null;
+    const preferred = replies.get('settings')?.applied?.effort;
+    const models = profile.models.map((model) => {
+      const reported = result.models.find((item) => item?.value === model.id)
+        ?? result.models.find((item) => item?.resolvedModel === model.id);
+      return reported?.supportsEffort === true
+        ? { ...model, ...effortMetadata(reported.supportedEffortLevels, preferred) } : model;
+    });
+    return { version: result.claude_code_version, models, usage: null };
+  } finally { io.close(); }
+}
+
+async function catalog(profile) {
+  const metadata = await probe(profile).catch(() => null);
+  return metadata ?? { version: await versionOf(profile), models: profile.models, usage: null };
 }
 
 async function start(profile, sample, notify) {
-  let remoteId, model = profile.models[0]?.id, used = false, child, cancelled = false;
+  let remoteId, models, model = profile.models[0]?.id, effort, used = false, child, cancelled = false;
   return {
-    open(previous) {
+    async open(previous) {
+      models = (await probe(profile).catch(() => null))?.models ?? profile.models;
       used = Boolean(previous);
       remoteId = previous ?? crypto.randomUUID();
-      return { remoteId, options: picker(profile.models, model) };
+      const options = picker(models, model);
+      effort = options[1]?.currentValue;
+      return { remoteId, options };
     },
     setModel(value) {
-      if (!profile.models.some((option) => option.id === value)) throw new Error('Model is unavailable in the Claude profile.');
+      if (!models.some((option) => option.id === value)) throw new Error('Model is unavailable in the Claude profile.');
+      if (model !== value) effort = undefined;
       model = value;
-      return picker(profile.models, model);
+      const options = picker(models, model, effort);
+      effort = options[1]?.currentValue;
+      return options;
+    },
+    setEffort(value) {
+      if (!models.find((item) => item.id === model)?.efforts?.includes(value)) throw new Error('Effort is unavailable for this Claude model.');
+      effort = value;
+      return picker(models, model, effort);
     },
     async prompt(text) {
       cancelled = false;
       const args = ['--bare', '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
         '--strict-mcp-config', '--tools', '', ...(model ? ['--model', model] : []),
+        ...(effort && effort !== 'auto' ? ['--effort', effort] : []),
         used ? '--resume' : '--session-id', remoteId];
       if (sample) args.push('--mcp-config', JSON.stringify({ mcpServers: {
         cindy_sample: { type: 'http', url: sample.url },

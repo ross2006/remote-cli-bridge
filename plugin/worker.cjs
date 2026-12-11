@@ -2,6 +2,7 @@ const readline = require('node:readline');
 const { getProfile, listProfiles, harnesses, publicModels } = require('./profiles.cjs');
 const { providers } = require('./session.cjs');
 const { bindProfile, resolveProfile } = require('./accounts.cjs');
+const { effortMetadata } = require('./wire.cjs');
 
 const cache = new Map();
 const logins = new Map();
@@ -31,10 +32,23 @@ function catalog() {
   return harnesses.map((id) => {
     const choices = profiles.filter((profile) => profile.group === id);
     if (!choices.length) return { id, available: false, reason: 'not-ready', message };
-    const models = publicModels(choices.flatMap((profile) => {
+    const inventory = new Map();
+    for (const profile of choices) {
       const cached = cache.get(profile.id);
-      return cached?.fingerprint === profile.fingerprint && cached.models ? cached.models : profile.models;
-    }));
+      const available = cached?.fingerprint === profile.fingerprint && cached.models ? cached.models : profile.models;
+      for (const model of available) {
+        const previous = inventory.get(model.id);
+        if (!previous) {
+          inventory.set(model.id, model);
+          continue;
+        }
+        // Cindy's harness catalog is shared across accounts. Session choices are validated again per account.
+        const common = model.efforts?.filter((effort) => previous.efforts?.includes(effort));
+        const preferred = model.defaultEffort === previous.defaultEffort ? model.defaultEffort : undefined;
+        inventory.set(model.id, { id: model.id, name: model.name, ...effortMetadata(common, preferred) });
+      }
+    }
+    const models = publicModels([...inventory.values()]);
     return { id, available: true, accounts: { methods: [method] }, ...(models.length ? { models } : {}),
       ...(choices.some((profile) => ['codex', 'antigravity'].includes(profile.driver)) ? { reportsUsage: true } : {}) };
   });

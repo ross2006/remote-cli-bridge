@@ -1,10 +1,24 @@
-const { Wire, picker } = require('./wire.cjs');
+const { Wire, picker, effortMetadata } = require('./wire.cjs');
 const { publicModels, ssh, safeId, visibleModels } = require('./profiles.cjs');
 
+function modelOption(result) {
+  return result.configOptions?.find((option) => option.category === 'model' || option.id === 'model');
+}
+
+function thoughtOption(result) {
+  return result.configOptions?.find((option) => option.category === 'thought_level'
+    || ['thought_level', 'reasoning_effort'].includes(option.id));
+}
+
 function modelOptions(result) {
-  const model = result.configOptions?.find((option) => option.category === 'model' || option.id === 'model');
+  const model = modelOption(result);
+  const thought = thoughtOption(result);
+  const current = model?.currentValue ?? result.models?.currentModelId;
+  const levels = thought?.options?.flatMap((group) => group.options ?? [group]).map((option) => option.value);
+  const metadata = effortMetadata(levels, thought?.currentValue);
   const choices = model?.options?.flatMap((group) => group.options ?? [group]) ?? result.models?.availableModels ?? [];
-  return publicModels(choices.map((choice) => ({ id: choice.value ?? choice.modelId, name: choice.name })));
+  return publicModels(choices.map((choice) => ({ id: choice.value ?? choice.modelId, name: choice.name,
+    ...((choice.value ?? choice.modelId) === current ? metadata : {}) })));
 }
 
 async function connect(profile, sample) {
@@ -84,7 +98,7 @@ async function catalog(profile) {
 
 async function start(profile, sample, notify) {
   const { wire, init } = await connect(profile, sample);
-  let sessionId, options, oldModel, models = [], output = '';
+  let sessionId, options, thought, oldModel, models = [], output = '';
   wire.on('packet', (packet) => {
     const update = packet.method === 'session/update' && packet.params?.sessionId === sessionId && packet.params.update;
     if (!update) return;
@@ -98,11 +112,14 @@ async function start(profile, sample, notify) {
     }
   });
   function apply(result) {
-    options = result.configOptions?.find((item) => item.category === 'model' || item.id === 'model');
-    oldModel = result.models?.currentModelId;
+    if (result.configOptions) {
+      options = modelOption(result);
+      thought = thoughtOption(result);
+    }
+    if (result.models?.currentModelId) oldModel = result.models.currentModelId;
     const reported = modelOptions(result);
     if (reported.length) models = reported;
-    return picker(visibleModels(profile, models), options?.currentValue ?? oldModel);
+    return picker(visibleModels(profile, models), options?.currentValue ?? oldModel, thought?.currentValue);
   }
   async function setModel(value) {
     if (!safeId.test(value) || !visibleModels(profile, models).some((model) => model.id === value)) {
@@ -114,9 +131,11 @@ async function start(profile, sample, notify) {
       if (options?.currentValue !== value) throw new Error('The remote CLI did not confirm the model selection.');
       return selected;
     }
-    await wire.request('session/set_model', { sessionId, modelId: value });
+    const result = await wire.request('session/set_model', { sessionId, modelId: value });
     oldModel = value;
-    return picker(visibleModels(profile, models), value);
+    thought = undefined;
+    models = models.map(({ id, name }) => ({ id, name }));
+    return apply(result);
   }
   return {
     async open(previous) {
@@ -134,6 +153,14 @@ async function start(profile, sample, notify) {
         ? await setModel(selected) : pickerOptions };
     },
     setModel,
+    async setEffort(value) {
+      const levels = thought?.options?.flatMap((group) => group.options ?? [group]);
+      if (!levels?.some((option) => option.value === value)) throw new Error('Effort is unavailable for this ACP session.');
+      const result = await wire.request('session/set_config_option', { sessionId, configId: thought.id, value });
+      const selected = apply(result);
+      if (thought?.currentValue !== value) throw new Error('The remote CLI did not confirm the effort selection.');
+      return selected;
+    },
     async prompt(text) {
       output = '';
       const response = await wire.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, 180000);
