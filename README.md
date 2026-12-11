@@ -2,6 +2,8 @@
 
 Remote CLI Bridge is an independent Cindy plugin that connects a **local Cindy chat** to CLI agents running under your account on an SSH host. It uses Cindy's ACP engine interface and starts the installed CLI over SSH on demand. It ships no remote daemon, vendor binary, credential, or proxy configuration from any real machine.
 
+Supported CLIs include **Codex**, **Claude Code**, **Antigravity**, **Grok Build**, **OpenCode** (including GLM and OpenRouter), **Kimi Code**, **Qwen Code**, **DeepSeek Harness**, **MiniMax Code**, and **CodeBuddy**.
+
 [Source code](https://github.com/ross2006/remote-cli-bridge) · [Downloads](https://github.com/ross2006/remote-cli-bridge/releases)
 
 ## Supported connectors

@@ -15,6 +15,7 @@ def main():
     manifest = json.loads((plugin / "ghost.json").read_text(encoding="utf-8"))
     release = options.out / f"{manifest['id']}-{manifest['version']}.cindy"
     sources = [plugin / "ghost.json", plugin / "main.js", *sorted(plugin.glob("*.cjs"))]
+    sources.append(plugin / "icon.png")
     sources.extend(root / name for name in ("LICENSE", "README.md", "profiles.example.json"))
     with ZipFile(release, "w", ZIP_DEFLATED) as package:
         for source in sources:
