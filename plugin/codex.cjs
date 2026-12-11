@@ -1,5 +1,5 @@
 const { Wire, safeUsage, picker } = require('./wire.cjs');
-const { publicModels, ssh } = require('./profiles.cjs');
+const { publicModels, ssh, visibleModels } = require('./profiles.cjs');
 
 async function connect(profile, sample) {
   const args = [...profile.nativeArgs];
@@ -48,7 +48,7 @@ async function catalog(profile) {
     const [model, account] = await Promise.all([
       modelList(wire), wire.request('account/rateLimits/read', {}).catch(() => null),
     ]);
-    return { models: model.models, usage: accountUsage(account) };
+    return { models: visibleModels(profile, model.models), usage: accountUsage(account) };
   } finally { wire.close(); }
 }
 
@@ -85,14 +85,15 @@ async function start(profile, sample, notify) {
   return {
     async open(previous) {
       const listing = await modelList(wire);
-      models = listing.models;
+      models = visibleModels(profile, listing.models);
       const data = { cwd: profile.cwd, sandbox: 'read-only', approvalPolicy: 'never' };
       const result = await wire.request(previous ? 'thread/resume' : 'thread/start',
         previous ? { ...data, threadId: previous, excludeTurns: true } : data);
       remoteId = result.thread?.id;
       if (!remoteId) throw new Error('Codex returned no thread ID.');
-      model = result.model ?? listing.preferred;
-      return { remoteId, options: picker(models, model) };
+      const options = picker(models, result.model ?? listing.preferred);
+      model = options[0]?.currentValue;
+      return { remoteId, options };
     },
     setModel(value) {
       if (!models.some((item) => item.id === value)) throw new Error('Model is unavailable on this host.');

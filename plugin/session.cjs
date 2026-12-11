@@ -2,11 +2,13 @@ const crypto = require('node:crypto');
 const readline = require('node:readline');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { base, getProfile, safeId } = require('./profiles.cjs');
+const { base, safeId } = require('./profiles.cjs');
+const { accountDirectory, resolveProfile } = require('./accounts.cjs');
 const { userText, safeUsage } = require('./wire.cjs');
 const { sampleServer } = require('./sample.cjs');
-const providers = { codex: require('./codex.cjs'), claude: require('./claude.cjs'),
-  antigravity: require('./native.cjs'), grok: require('./native.cjs') };
+const native = require('./native.cjs');
+const providers = { codex: require('./codex.cjs'), claude: require('./claude.cjs'), opencode: native, acp: native };
+const { version } = require('./ghost.json');
 const statePath = path.join(base, 'sessions');
 const sessionIdPattern = /^[a-f0-9-]{36}$/;
 const stopReasons = new Set(['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled']);
@@ -22,7 +24,8 @@ async function store(id, record) {
   } finally { await fs.rm(pending, { force: true }); }
 }
 
-function start(provider) {
+function start(provider, args = process.argv.slice(2)) {
+  const directory = accountDirectory(args);
   let active, opening = false, stopped = false;
   const input = readline.createInterface({ input: process.stdin });
   const write = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
@@ -36,12 +39,14 @@ function start(provider) {
     opening = true;
     let sample, adapter;
     try {
-      const profile = getProfile(provider);
+      const profile = await resolveProfile(provider, directory);
       let previous;
       if (existing) {
         if (typeof existing !== 'string' || !sessionIdPattern.test(existing)) throw new Error('Invalid chat ID.');
         previous = JSON.parse(await fs.readFile(path.join(statePath, existing + '.json'), 'utf8'));
-        if (previous.fingerprint !== profile.fingerprint) throw new Error('This profile changed. Start a new chat.');
+        if (previous.profileId !== profile.id || previous.routeKey !== profile.routeKey) {
+          throw new Error('This chat belongs to another remote account.');
+        }
       }
       const id = existing ?? crypto.randomUUID();
       const notify = (sessionUpdate, fields) => write({ method: 'session/update', params: {
@@ -55,7 +60,7 @@ function start(provider) {
         options = await adapter.setModel(previous.model);
       }
       if (stopped) throw new Error('The Cindy connection ended.');
-      const record = { fingerprint: profile.fingerprint, remoteId: result.remoteId,
+      const record = { profileId: profile.id, routeKey: profile.routeKey, remoteId: result.remoteId,
         model: options?.[0]?.currentValue, started: Boolean(previous?.started) || provider !== 'claude' };
       await store(id, record);
       active = { id, adapter, sample, record, turning: false, cancelled: false };
@@ -70,7 +75,7 @@ function start(provider) {
   async function handle(packet) {
     const params = packet.params ?? {};
     if (packet.method === 'initialize') {
-      return { protocolVersion: 1, agentInfo: { name: 'cindy-remote-cli', version: '0.1.0' },
+      return { protocolVersion: 1, agentInfo: { name: 'cindy-remote-cli', version },
         agentCapabilities: { promptCapabilities: {}, sessionCapabilities: { resume: {} } } };
     }
     if (packet.method === 'session/new') return open(null);

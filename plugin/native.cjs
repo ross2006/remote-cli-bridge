@@ -1,5 +1,5 @@
 const { Wire, picker } = require('./wire.cjs');
-const { publicModels, ssh, safeId } = require('./profiles.cjs');
+const { publicModels, ssh, safeId, visibleModels } = require('./profiles.cjs');
 
 function modelOptions(result) {
   const model = result.configOptions?.find((option) => option.category === 'model' || option.id === 'model');
@@ -23,7 +23,7 @@ async function connect(profile, sample) {
     const init = await wire.request('initialize', { protocolVersion: 1, clientCapabilities: {},
       clientInfo: { name: 'cindy-remote-cli', version: '0.1.0' } }, 15000);
     if (init.protocolVersion !== 1) throw new Error('Remote CLI did not negotiate ACP v1.');
-    if (profile.id === 'grok' && init.authMethods?.some((option) => option.id === 'cached_token')) {
+    if (profile.driver === 'grok' && init.authMethods?.some((option) => option.id === 'cached_token')) {
       await wire.request('authenticate', { methodId: 'cached_token', _meta: { headless: true } });
     }
     return { wire, init };
@@ -76,9 +76,9 @@ async function antigravityUsage(profile) {
 async function catalog(profile) {
   const { wire, init } = await connect(profile);
   try {
-    const session = profile.models.length ? null : await wire.request('session/new', setup(profile, init, null));
-    const usage = profile.id === 'antigravity' && profile.stockAcp ? await antigravityUsage(profile).catch(() => null) : null;
-    return { models: session ? modelOptions(session) : profile.models, usage };
+    const session = await wire.request('session/new', setup(profile, init, null));
+    const usage = profile.driver === 'antigravity' && profile.stockAcp ? await antigravityUsage(profile).catch(() => null) : null;
+    return { models: visibleModels(profile, modelOptions(session)), usage };
   } finally { wire.close(); }
 }
 
@@ -102,7 +102,21 @@ async function start(profile, sample, notify) {
     oldModel = result.models?.currentModelId;
     const reported = modelOptions(result);
     if (reported.length) models = reported;
-    return picker(models.length ? models : profile.models, options?.currentValue ?? oldModel);
+    return picker(visibleModels(profile, models), options?.currentValue ?? oldModel);
+  }
+  async function setModel(value) {
+    if (!safeId.test(value) || !visibleModels(profile, models).some((model) => model.id === value)) {
+      throw new Error('Model is not enabled for this remote profile.');
+    }
+    if (options) {
+      const result = await wire.request('session/set_config_option', { sessionId, configId: options.id, value });
+      const selected = apply(result);
+      if (options?.currentValue !== value) throw new Error('The remote CLI did not confirm the model selection.');
+      return selected;
+    }
+    await wire.request('session/set_model', { sessionId, modelId: value });
+    oldModel = value;
+    return picker(visibleModels(profile, models), value);
   }
   return {
     async open(previous) {
@@ -113,17 +127,13 @@ async function start(profile, sample, notify) {
       const result = await wire.request(method, setup(profile, init, sample, previous));
       sessionId = result.sessionId ?? previous;
       if (typeof sessionId !== 'string' || !sessionId) throw new Error('The CLI returned no session ID.');
-      return { remoteId: sessionId, options: apply(result) };
+      const pickerOptions = apply(result);
+      const selected = pickerOptions[0]?.currentValue;
+      const remoteModel = options?.currentValue ?? oldModel;
+      return { remoteId: sessionId, options: profile.models.length && selected !== remoteModel
+        ? await setModel(selected) : pickerOptions };
     },
-    async setModel(value) {
-      if (!safeId.test(value)) throw new Error('Invalid model selection.');
-      if (options || !oldModel) {
-        const result = await wire.request('session/set_config_option', { sessionId, configId: options?.id ?? 'model', value });
-        return apply(result);
-      }
-      await wire.request('session/set_model', { sessionId, modelId: value });
-      return picker(models.length ? models : profile.models, value);
-    },
+    setModel,
     async prompt(text) {
       output = '';
       const response = await wire.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, 180000);

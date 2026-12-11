@@ -2,10 +2,12 @@
   "schemaVersion": 3,
   "id": "remote-cli-bridge",
   "name": "Remote CLI Bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minCindyVersion": "0.1.172",
-  "description": "Connect Cindy to remote CLI agents over SSH. Supports Codex, Claude CLI, Antigravity and Grok Build.",
-  "readme": { "en": "README.md" },
+  "description": "Connect independent remote accounts in Cindy over SSH. Supports Codex, Claude CLI, OpenCode, Kimi, Qwen, DeepSeek and other ACP agents.",
+  "readme": {
+    "en": "README.md"
+  },
   "entry": "main.js",
   "launch": "resident",
   "node": {
@@ -14,8 +16,8 @@
     "entries": [
       "codex-harness.cjs",
       "claude-harness.cjs",
-      "antigravity-harness.cjs",
-      "grok-harness.cjs"
+      "opencode-harness.cjs",
+      "acp-harness.cjs"
     ]
   },
   "harnesses": [
@@ -34,18 +36,19 @@
       "standaloneProvider": true
     },
     {
-      "id": "antigravity",
-      "name": "Remote · Antigravity",
+      "id": "opencode",
+      "name": "Remote OpenCode",
       "protocol": "acp",
-      "entry": "antigravity-harness.cjs",
+      "entry": "opencode-harness.cjs",
       "standaloneProvider": true
     },
     {
-      "id": "grok",
-      "name": "Remote · Grok Build",
+      "id": "acp",
+      "name": "Remote ACP",
       "protocol": "acp",
-      "entry": "grok-harness.cjs",
+      "entry": "acp-harness.cjs",
       "standaloneProvider": true
     }
-  ]
+  ],
+  "releaseNotes": "Adds independent SSH profiles for each remote account, model allowlists, and native ACP support for OpenCode, Kimi, Qwen, DeepSeek, MiniMax, and CodeBuddy."
 }

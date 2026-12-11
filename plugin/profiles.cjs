@@ -14,7 +14,17 @@ const presets = {
   claude: ['claude'],
   antigravity: ['agy', 'acp'],
   grok: ['grok', '--no-auto-update', 'agent', 'stdio'],
+  kimi: ['kimi', 'acp'],
+  qwen: ['qwen', '--acp'],
+  deepseek: ['dsh', '--profile', 'acp'],
+  opencode: ['opencode', 'acp'],
+  minimax: ['mcode', 'acp'],
+  codebuddy: ['codebuddy', '--acp'],
+  acp: [],
 };
+const harnesses = ['codex', 'claude', 'opencode', 'acp'];
+const groupOf = (driver) => ['codex', 'claude', 'opencode'].includes(driver) ? driver : 'acp';
+const profileId = /^[a-z][a-z0-9-]{0,47}$/;
 const safeId = /^[a-zA-Z0-9][a-zA-Z0-9_.:/\[\]-]{0,127}$/;
 const port = (n) => Number.isInteger(n) && n > 0 && n < 65536;
 const text = (value) => typeof value === 'string' && value.length > 0 && value.length <= 300 && !/[\0\r\n]/.test(value);
@@ -24,14 +34,22 @@ const publicModels = (items) => [...new Map((Array.isArray(items) ? items : [])
   .filter((item) => typeof item?.id === 'string' && safeId.test(item.id) && text(item.name))
   .map((item) => [item.id, { id: item.id, name: item.name.slice(0, 200) }])).values()].slice(0, 100);
 
+function visibleModels(profile, advertised) {
+  if (!profile.models.length) return advertised;
+  if (!advertised.length) return profile.models;
+  const ids = new Set(advertised.map((model) => model.id));
+  const selected = profile.models.filter((model) => ids.has(model.id));
+  if (!selected.length) throw new Error('The configured model allowlist has no match on this host.');
+  return selected;
+}
+
 function userPath(value) {
   if (!text(value)) return undefined;
   const resolved = value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
   return path.isAbsolute(resolved) && !/[%"\\]/.test(resolved) ? resolved : undefined;
 }
 
-function getProfile(id) {
-  if (!Object.hasOwn(presets, id)) throw new Error('Unknown CLI profile.');
+function readConfig() {
   let config;
   try {
     const stat = fs.statSync(filename);
@@ -40,19 +58,30 @@ function getProfile(id) {
   } catch (error) {
     throw new Error(error.code === 'ENOENT' ? 'Create ~/.config/cindy-remote-cli/profiles.json.' : 'Cannot read the profile file.');
   }
+  if (![1, 2].includes(config?.version) || !config.profiles || typeof config.profiles !== 'object' || Array.isArray(config.profiles)) {
+    throw new Error('Invalid profile file.');
+  }
+  return config;
+}
 
-  const input = config.profiles?.[id];
+function getProfile(id, config = readConfig()) {
+  if (!profileId.test(id ?? '') || !Object.hasOwn(config.profiles, id)) throw new Error('Unknown CLI profile.');
+  const input = config.profiles[id];
   if (!input) throw new Error('This CLI profile is not configured.');
+  const driver = config.version === 1 ? id : input.driver;
+  if (!Object.hasOwn(presets, driver)) throw new Error('Unknown CLI driver.');
+  const name = input.name ?? id;
   const { host, user, cwd = '/tmp', proxy, direct = false, models, samplePort } = input;
   const identityFile = userPath(input.identityFile);
   const knownHostsFile = userPath(input.knownHostsFile ?? '~/.ssh/known_hosts');
   const sshPort = input.port ?? 22;
-  const command = input.command ?? presets[id][0];
-  const nativeArgs = input.acpArgs ?? presets[id].slice(1);
-  if (config.version !== 1 || !net.isIP(host) || !/^[a-z_][a-z0-9_.-]{0,63}$/i.test(user)
+  const command = input.command ?? presets[driver][0];
+  const nativeArgs = input.acpArgs ?? presets[driver].slice(1);
+  if (!text(name) || name.length > 64 || !net.isIP(host) || typeof user !== 'string' || !/^[a-z_][a-z0-9_.-]{0,63}$/i.test(user)
     || !remotePath(cwd) || !identityFile || !knownHostsFile || !port(sshPort)
     || typeof command !== 'string' || !(/^[\w.][\w.-]*$/.test(command) || remotePath(command))
-    || (input.acpArgs !== undefined && !['antigravity', 'grok'].includes(id))
+    || (input.acpArgs !== undefined && ['codex', 'claude'].includes(driver))
+    || (driver === 'acp' && input.acpArgs === undefined)
     || !Array.isArray(nativeArgs) || nativeArgs.length > 16 || !nativeArgs.every(text)
     || (samplePort !== undefined && (!port(samplePort) || samplePort < 1024))
     || (proxy && direct) || typeof direct !== 'boolean') {
@@ -61,17 +90,30 @@ function getProfile(id) {
   if (!direct && (!proxy || !port(proxy.port) || !net.isIP(proxy.expectedPeer))) {
     throw new Error('Configure a verified loopback SOCKS5 proxy or explicitly opt in to direct SSH.');
   }
-  const defaultModels = id === 'claude' ? ['sonnet', 'opus', 'haiku'].map((name) => ({
+  const defaultModels = driver === 'claude' ? ['sonnet', 'opus', 'haiku'].map((name) => ({
     id: name, name: name[0].toUpperCase() + name.slice(1),
   })) : [];
   const profile = {
-    id, host, user, cwd, identityFile, knownHostsFile, sshPort, command, nativeArgs, samplePort,
+    id, driver, name, host, user, cwd, identityFile, knownHostsFile, sshPort, command, nativeArgs, samplePort,
     stockAcp: input.acpArgs === undefined,
     proxy: direct ? null : { port: proxy.port, expectedPeer: canonicalIp(proxy.expectedPeer) },
     models: publicModels(models ?? defaultModels),
   };
+  if (models !== undefined && (!Array.isArray(models) || models.length === 0 || models.length !== profile.models.length)) {
+    throw new Error('A model allowlist must contain unique valid IDs and labels.');
+  }
+  profile.group = groupOf(driver);
+  profile.routeKey = crypto.createHash('sha256').update(JSON.stringify([
+    driver, canonicalIp(host), user, sshPort, cwd, command, nativeArgs, identityFile, knownHostsFile,
+  ])).digest('hex');
   profile.fingerprint = crypto.createHash('sha256').update(JSON.stringify(profile)).digest('hex');
   return profile;
+}
+
+function listProfiles(config = readConfig()) {
+  return Object.keys(config.profiles).flatMap((id) => {
+    try { return [getProfile(id, config)]; } catch { return []; }
+  });
 }
 
 function canonicalIp(value) {
@@ -108,7 +150,7 @@ async function ssh(profile, args, sample) {
   if (sample) flags.push('-R', '127.0.0.1:' + profile.samplePort + ':127.0.0.1:' + sample.localPort);
   const command = guard + 'cd ' + quote(profile.cwd) + ' || exit 92; '
     + 'unset SSH_CONNECTION SSH_CLIENT SSH_TTY; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; '
-    + (sample ? 'export NO_PROXY="127.0.0.1,localhost,${NO_PROXY:-}"; export no_proxy="$NO_PROXY"; ' : '')
+    + 'export NO_PROXY="127.0.0.1,localhost,${NO_PROXY:-${no_proxy:-}}"; export no_proxy="$NO_PROXY"; '
     + 'exec ' + [profile.command, ...args].map(quote).join(' ');
   const child = spawn('/usr/bin/ssh', [...flags, '--', profile.host, command], {
     stdio: ['pipe', 'pipe', 'ignore'],
@@ -117,4 +159,4 @@ async function ssh(profile, args, sample) {
   return child;
 }
 
-module.exports = { base, getProfile, presets, publicModels, safeId, ssh };
+module.exports = { base, getProfile, listProfiles, readConfig, harnesses, presets, profileId, publicModels, visibleModels, safeId, ssh };
