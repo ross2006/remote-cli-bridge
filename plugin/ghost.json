@@ -51,5 +51,5 @@
       "standaloneProvider": true
     }
   ],
-  "releaseNotes": "Adds the marketplace icon and lists the supported CLI agents in the public description."
+  "releaseNotes": "Adds reasoning effort selection for Codex, Claude Code, and native ACP sessions that advertise supported levels. The bridge validates and remembers the choice per chat."
 }
