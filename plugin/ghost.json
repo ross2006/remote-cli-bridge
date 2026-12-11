@@ -2,12 +2,13 @@
   "schemaVersion": 3,
   "id": "remote-cli-bridge",
   "name": "Remote CLI Bridge",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minCindyVersion": "0.1.172",
-  "description": "Connect independent remote accounts in Cindy over SSH. Supports Codex, Claude CLI, OpenCode, Kimi, Qwen, DeepSeek and other ACP agents.",
+  "description": "Use separate SSH accounts in Cindy for Codex, Claude Code, Antigravity, Grok Build, OpenCode (GLM and OpenRouter), Kimi, Qwen, DeepSeek, MiniMax, and CodeBuddy.",
   "readme": {
     "en": "README.md"
   },
+  "icon": "icon.png",
   "entry": "main.js",
   "launch": "resident",
   "node": {
@@ -50,5 +51,5 @@
       "standaloneProvider": true
     }
   ],
-  "releaseNotes": "Adds independent SSH profiles for each remote account, model allowlists, and native ACP support for OpenCode, Kimi, Qwen, DeepSeek, MiniMax, and CodeBuddy."
+  "releaseNotes": "Adds the marketplace icon and lists the supported CLI agents in the public description."
 }
