@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { base, safeId } = require('./profiles.cjs');
 const { accountDirectory, resolveProfile } = require('./accounts.cjs');
-const { userText, safeUsage } = require('./wire.cjs');
+const { userText, safeUsage, effortConfig } = require('./wire.cjs');
 const { sampleServer } = require('./sample.cjs');
 const native = require('./native.cjs');
 const providers = { codex: require('./codex.cjs'), claude: require('./claude.cjs'), opencode: native, acp: native };
@@ -58,10 +58,15 @@ function start(provider, args = process.argv.slice(2)) {
       let options = result.options;
       if (previous?.model && options?.[0]?.options.some((option) => option.value === previous.model)) {
         options = await adapter.setModel(previous.model);
+        if (previous.effort && previous.effort !== 'auto' && options.find((option) => option.id === effortConfig)?.options
+          .some((option) => option.value === previous.effort)) {
+          options = await adapter.setEffort(previous.effort);
+        }
       }
       if (stopped) throw new Error('The Cindy connection ended.');
       const record = { profileId: profile.id, routeKey: profile.routeKey, remoteId: result.remoteId,
-        model: options?.[0]?.currentValue, started: Boolean(previous?.started) || provider !== 'claude' };
+        model: options?.[0]?.currentValue, effort: options?.find((option) => option.id === effortConfig)?.currentValue,
+        started: Boolean(previous?.started) || provider !== 'claude' };
       await store(id, record);
       active = { id, adapter, sample, record, turning: false, cancelled: false };
       return { sessionId: id, ...(options?.length ? { configOptions: options } : {}) };
@@ -83,16 +88,22 @@ function start(provider, args = process.argv.slice(2)) {
     if (!active || params.sessionId !== active.id) throw new Error('Create a chat first.');
     const { adapter, record, sample, id } = active;
     if (packet.method === 'session/set_config_option') {
-      if (params.configId !== 'model' || typeof params.value !== 'string' || !safeId.test(params.value) || active.turning) {
-        throw new Error('Select a valid model between turns.');
+      if (!['model', effortConfig].includes(params.configId) || typeof params.value !== 'string'
+        || !safeId.test(params.value) || active.turning || active.configuring) {
+        throw new Error('Select a valid model or effort between turns.');
       }
-      const options = await adapter.setModel(params.value);
-      record.model = params.value;
-      await store(id, record);
-      return { configOptions: options };
+      active.configuring = true;
+      try {
+        const options = params.configId === 'model' ? await adapter.setModel(params.value) : await adapter.setEffort(params.value);
+        record.model = options?.[0]?.currentValue;
+        const effort = options?.find((option) => option.id === effortConfig)?.currentValue;
+        record.effort = effort === 'auto' ? undefined : effort;
+        await store(id, record);
+        return { configOptions: options };
+      } finally { active.configuring = false; }
     }
     if (packet.method === 'session/prompt') {
-      if (active.turning) throw new Error('Wait for the active turn.');
+      if (active.turning || active.configuring) throw new Error('Wait for the active turn or model setting.');
       const text = userText(params.prompt);
       active.turning = true;
       active.cancelled = false;

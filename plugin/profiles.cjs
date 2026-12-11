@@ -5,6 +5,7 @@ const net = require('node:net');
 const crypto = require('node:crypto');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
+const { effortMetadata } = require('./wire.cjs');
 const execute = promisify(execFile);
 
 const base = path.join(os.homedir(), '.config', 'cindy-remote-cli');
@@ -32,13 +33,14 @@ const remotePath = (value) => text(value) && value.startsWith('/');
 const quote = (value) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 const publicModels = (items) => [...new Map((Array.isArray(items) ? items : [])
   .filter((item) => typeof item?.id === 'string' && safeId.test(item.id) && text(item.name))
-  .map((item) => [item.id, { id: item.id, name: item.name.slice(0, 200) }])).values()].slice(0, 100);
+  .map((item) => [item.id, { id: item.id, name: item.name.slice(0, 200), ...effortMetadata(item.efforts, item.defaultEffort) }])).values()].slice(0, 100);
 
 function visibleModels(profile, advertised) {
   if (!profile.models.length) return advertised;
   if (!advertised.length) return profile.models;
-  const ids = new Set(advertised.map((model) => model.id));
-  const selected = profile.models.filter((model) => ids.has(model.id));
+  const byId = new Map(advertised.map((model) => [model.id, model]));
+  const selected = profile.models.filter((model) => byId.has(model.id))
+    .map((model) => ({ ...byId.get(model.id), name: model.name }));
   if (!selected.length) throw new Error('The configured model allowlist has no match on this host.');
   return selected;
 }
@@ -97,7 +99,7 @@ function getProfile(id, config = readConfig()) {
     id, driver, name, host, user, cwd, identityFile, knownHostsFile, sshPort, command, nativeArgs, samplePort,
     stockAcp: input.acpArgs === undefined,
     proxy: direct ? null : { port: proxy.port, expectedPeer: canonicalIp(proxy.expectedPeer) },
-    models: publicModels(models ?? defaultModels),
+    models: publicModels(models ?? defaultModels).map(({ id, name }) => ({ id, name })),
   };
   if (models !== undefined && (!Array.isArray(models) || models.length === 0 || models.length !== profile.models.length)) {
     throw new Error('A model allowlist must contain unique valid IDs and labels.');

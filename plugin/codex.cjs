@@ -1,4 +1,4 @@
-const { Wire, safeUsage, picker } = require('./wire.cjs');
+const { Wire, safeUsage, picker, effortMetadata } = require('./wire.cjs');
 const { publicModels, ssh, visibleModels } = require('./profiles.cjs');
 
 async function connect(profile, sample) {
@@ -21,7 +21,8 @@ async function modelList(wire) {
   const result = await wire.request('model/list', { limit: 100, includeHidden: false });
   const list = (result.data ?? []).filter((item) => !item.hidden);
   return {
-    models: publicModels(list.map((item) => ({ id: item.model ?? item.id, name: item.displayName }))),
+    models: publicModels(list.map((item) => ({ id: item.model ?? item.id, name: item.displayName,
+      ...effortMetadata(item.supportedReasoningEfforts?.map?.((option) => option.reasoningEffort), item.defaultReasoningEffort) }))),
     preferred: list.find((item) => item.isDefault)?.model,
   };
 }
@@ -54,7 +55,7 @@ async function catalog(profile) {
 
 async function start(profile, sample, notify) {
   const wire = await connect(profile, sample);
-  let models, model, remoteId, turn;
+  let models, model, effort, remoteId, turn;
   function maybeResolve() {
     if (!turn?.id || !turn.completed || turn.completed.id !== turn.id) return;
     if (turn.completed.status === 'failed') turn.reject(new Error('The remote Codex turn failed.'));
@@ -91,14 +92,23 @@ async function start(profile, sample, notify) {
         previous ? { ...data, threadId: previous, excludeTurns: true } : data);
       remoteId = result.thread?.id;
       if (!remoteId) throw new Error('Codex returned no thread ID.');
-      const options = picker(models, result.model ?? listing.preferred);
+      const options = picker(models, result.model ?? listing.preferred, result.reasoningEffort);
       model = options[0]?.currentValue;
+      effort = options[1]?.currentValue;
       return { remoteId, options };
     },
     setModel(value) {
       if (!models.some((item) => item.id === value)) throw new Error('Model is unavailable on this host.');
+      if (model !== value) effort = undefined;
       model = value;
-      return picker(models, model);
+      const options = picker(models, model, effort);
+      effort = options[1]?.currentValue;
+      return options;
+    },
+    setEffort(value) {
+      if (!models.find((item) => item.id === model)?.efforts?.includes(value)) throw new Error('Effort is unavailable for this Codex model.');
+      effort = value;
+      return picker(models, model, effort);
     },
     async prompt(text) {
       let timer;
@@ -110,6 +120,7 @@ async function start(profile, sample, notify) {
           }, 180000);
           turn = { resolve, reject, text: '', usage: {}, cancelRequested: false };
           wire.request('turn/start', { threadId: remoteId, ...(model ? { model } : {}),
+            ...(effort && effort !== 'auto' ? { effort } : {}),
             input: [{ type: 'text', text, text_elements: [] }] }).then((reply) => {
             if (!turn) return;
             turn.id = reply.turn?.id;

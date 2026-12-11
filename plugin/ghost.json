@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "remote-cli-bridge",
   "name": "Remote CLI Bridge",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "minCindyVersion": "0.1.172",
   "description": "Use separate SSH accounts in Cindy for Codex, Claude Code, Antigravity, Grok Build, OpenCode (GLM and OpenRouter), Kimi, Qwen, DeepSeek, MiniMax, and CodeBuddy.",
   "readme": {

@@ -84,11 +84,28 @@ function userText(blocks) {
   return redact(text);
 }
 
-function picker(models, selected) {
+const effortLevels = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const effortConfig = 'reasoning_effort';
+
+function effortMetadata(values, preferred) {
+  const efforts = Array.isArray(values) ? effortLevels.filter((value) => values.includes(value)) : [];
+  return efforts.length ? { efforts, ...(efforts.includes(preferred) ? { defaultEffort: preferred } : {}) } : {};
+}
+
+function picker(models, selected, effort) {
   if (!models.length) return [];
   const current = models.some((item) => item.id === selected) ? selected : models[0].id;
-  return [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: current,
+  const options = [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: current,
     options: models.map((model) => ({ value: model.id, name: model.name })) }];
+  const model = models.find((item) => item.id === current);
+  if (model.efforts?.length) {
+    const currentValue = model.efforts.includes(effort) ? effort : model.defaultEffort ?? 'auto';
+    options.push({ id: effortConfig, name: 'Reasoning effort', category: 'thought_level', type: 'select',
+      currentValue,
+      options: [...(currentValue === 'auto' ? [{ value: 'auto', name: 'CLI default' }] : []),
+        ...model.efforts.map((value) => ({ value, name: value === 'xhigh' ? 'Extra high' : value[0].toUpperCase() + value.slice(1) }))] });
+  }
+  return options;
 }
 
 function safeUsage(usage, entries) {
@@ -96,4 +113,4 @@ function safeUsage(usage, entries) {
     .filter(([, value]) => Number.isSafeInteger(value) && value >= 0));
 }
 
-module.exports = { Wire, userText, picker, safeUsage };
+module.exports = { Wire, userText, picker, safeUsage, effortConfig, effortMetadata };

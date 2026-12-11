@@ -63,7 +63,8 @@ test('Codex catalog, account quota, selected model, streamed output and turn usa
       case 'initialize': return reply({ userAgent: 'codex fixture' });
       case 'model/list': return reply({ data: [
         { id: 'alpha', model: 'alpha', displayName: 'Alpha', isDefault: true },
-        { id: 'beta', model: 'beta', displayName: 'Beta' },
+        { id: 'beta', model: 'beta', displayName: 'Beta', defaultReasoningEffort: 'medium',
+          supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }] },
       ] });
       case 'account/rateLimits/read': return reply({ rateLimits: { primary: { usedPercent: 25, resetsAt: 1900000000 } } });
       case 'thread/start':
@@ -72,6 +73,7 @@ test('Codex catalog, account quota, selected model, streamed output and turn usa
         return reply({ thread: { id: 'thread' }, model: 'alpha' });
       case 'turn/start':
         assert.equal(p.params.model, 'beta');
+        assert.equal(p.params.effort, 'low');
         assert.equal(p.params.input[0].text, 'Synthetic prompt');
         reply({ turn: { id: 'turn', status: 'inProgress' } });
         send({ method: 'item/agentMessage/delta', params: { threadId: 'thread', turnId: 'turn', delta: 'Hello' } });
@@ -90,7 +92,9 @@ test('Codex catalog, account quota, selected model, streamed output and turn usa
   try {
     const session = await adapter.open();
     assert.equal(session.options[0].currentValue, 'alpha');
-    adapter.setModel('beta');
+    assert.equal(adapter.setModel('beta')[1].currentValue, 'medium');
+    assert.throws(() => adapter.setEffort('max'), /unavailable/);
+    assert.equal(adapter.setEffort('low')[1].currentValue, 'low');
     const reply = await adapter.prompt('Synthetic prompt');
     assert.equal(reply.usage.cachedReadTokens, 73);
     assert.equal(reply.output, 'Hello');
@@ -101,10 +105,22 @@ test('Codex catalog, account quota, selected model, streamed output and turn usa
 test('Claude uses supported headless authentication mode, optional sample and true token counts', async () => {
   let launches = 0;
   routes.claude = (args, sample) => {
+    if (args.includes('--no-session-persistence')) return child((raw, send, close) => {
+      for (const line of raw.trim().split('\n')) {
+        const request = JSON.parse(line);
+        const response = request.request.subtype === 'initialize' ? { models: [
+          { value: 'haiku', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
+          { value: 'sonnet', supportsEffort: false, supportedEffortLevels: ['low'] },
+        ] } : { applied: { effort: 'medium' } };
+        send({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id, response } });
+      }
+      close();
+    });
     assert(args.includes('--bare'));
     assert(args.includes('--strict-mcp-config'));
     assert(args.includes('--allowedTools'));
     assert(args.some((arg) => arg.includes(sample.url)));
+    assert.equal(args[args.indexOf('--effort') + 1], 'low');
     if (launches++ > 0) assert(args.includes('--resume'));
     return child((prompt, send, close) => {
       assert.equal(prompt, 'Analyze\n');
@@ -114,9 +130,15 @@ test('Claude uses supported headless authentication mode, optional sample and tr
     });
   };
   const sample = { url: 'http://127.0.0.1:30000/fake', localPort: 12345 };
-  const adapter = await claude.start(profiles.getProfile('claude'), sample, () => {});
+  const profile = profiles.getProfile('claude');
+  const catalog = await claude.catalog(profile);
+  assert.equal(catalog.models.find((model) => model.id === 'haiku').defaultEffort, 'medium');
+  assert.equal(catalog.models.find((model) => model.id === 'sonnet').efforts, undefined);
+  const adapter = await claude.start(profile, sample, () => {});
   await adapter.open();
-  assert.equal(adapter.setModel('haiku')[0].currentValue, 'haiku');
+  assert.equal(adapter.setModel('haiku')[1].currentValue, 'medium');
+  assert.throws(() => adapter.setEffort('max'), /unavailable/);
+  assert.equal(adapter.setEffort('low')[1].currentValue, 'low');
   assert.deepEqual((await adapter.prompt('Analyze')).usage, { outputTokens: 12 });
   assert.equal((await adapter.prompt('Analyze')).output, 'Analysis');
   adapter.close();
@@ -220,6 +242,7 @@ test('two Claude providers keep their own host, model allowlist, binding and usa
   fs.mkdirSync(dir(2), { recursive: true });
   for (const id of Object.keys(file.profiles)) {
     routes[id] = (args) => {
+      if (args.includes('--no-session-persistence')) return child((_, __, close) => close());
       assert.deepEqual(args, ['--version']);
       const process = child(() => {});
       setImmediate(() => {
@@ -249,6 +272,7 @@ test('two Claude providers keep their own host, model allowlist, binding and usa
     assert.equal((await resolveProfile('claude', dir(2))).host, '192.0.2.11');
     assert.equal(await run('usage', params(dir(1))), null);
     const remote = await claude.start(await resolveProfile('claude', dir(1)), null, () => {});
+    await remote.open();
     assert.throws(() => remote.setModel('sonnet'), /unavailable/);
     await assert.rejects(resolveProfile('claude'), /separate remote account/);
     await assert.rejects(bindProfile('claude', dir(1), 'second-cc'), /silently rebound/);
@@ -266,21 +290,26 @@ test('OpenCode applies its profile allowlist before a prompt and preserves model
   const allowed = 'openrouter/z-ai/glm-5.4';
   const unavailable = 'zai-coding-plan/glm-5.4';
   let selected = unavailable;
+  let effort = 'medium';
   routes['router-glm'] = (args) => {
     assert.deepEqual(args, ['acp']);
     return child((raw, send) => {
       const p = JSON.parse(raw);
       const reply = (result) => send({ id: p.id, result });
       const configOptions = () => [{ id: 'model', category: 'model', currentValue: selected,
-        options: [{ value: unavailable, name: 'Direct' }, { value: allowed, name: 'Routed' }] }];
+        options: [{ value: unavailable, name: 'Direct' }, { value: allowed, name: 'Routed' }] },
+        ...(selected === allowed ? [{ id: 'router-variant', category: 'thought_level', currentValue: effort,
+          options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }] }] : [])];
       if (p.method === 'initialize') reply({ protocolVersion: 1 });
       if (p.method === 'session/new') reply({ sessionId: 'router', configOptions: configOptions() });
       if (p.method === 'session/set_config_option') {
-        selected = p.params.value;
+        if (p.params.configId === 'router-variant') effort = p.params.value;
+        else selected = p.params.value;
         reply({ configOptions: configOptions() });
       }
       if (p.method === 'session/prompt') {
         assert.equal(selected, allowed);
+        assert.equal(effort, 'low');
         reply({ stopReason: 'end_turn', usage: { inputTokens: 6, outputTokens: 4 } });
       }
     });
@@ -293,6 +322,9 @@ test('OpenCode applies its profile allowlist before a prompt and preserves model
     const thread = await agent.open();
     assert.deepEqual(thread.options[0].options.map((option) => option.value), [allowed]);
     await assert.rejects(agent.setModel(unavailable), /not enabled/);
+    assert.equal(thread.options[1].currentValue, 'medium');
+    await assert.rejects(agent.setEffort('max'), /unavailable/);
+    assert.equal((await agent.setEffort('low'))[1].currentValue, 'low');
     assert.deepEqual((await agent.prompt('Synthetic request')).usage, { inputTokens: 6, outputTokens: 4 });
   } finally { agent.close(); }
 });

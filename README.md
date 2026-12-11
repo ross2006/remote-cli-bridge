@@ -41,6 +41,12 @@ Set a free port such as `"samplePort": 18457` on the engine profile. The remote 
 
 Open a new chat and ask the agent to call **run_sample_analysis** once and explain the difference between the two group means. The built-in tool uses synthetic data and accepts no paths, files, or commands. Results go under `~/.config/cindy-remote-cli/results/<run-id>/`. A completed turn saves `summary.json`, the interpretation when text was returned, and usage when the CLI provided token counts. Expected means are 10 and 14. This tool is independent of any local installation of Python.
 
+## Reasoning effort and model visibility
+
+Choose an effort from the model's Customize menu when the remote CLI advertises supported levels. Codex reads the App Server model catalog. Claude Code reads the headless model catalog and remote effort setting when available. Native ACP connectors expose the selected model's `thought_level` options when their CLI supports them. The available levels depend on the remote account, model, and CLI version.
+
+Cindy currently manages closed ACP models under **Settings → Providers → Models → Disabled**. Turning off a model removes it from the chat picker. The per-profile `models` list also limits the models the bridge accepts for that account.
+
 ## Development and verification
 
 ```sh
