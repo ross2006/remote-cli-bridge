@@ -12,5 +12,7 @@
   cindy.onHostMessage((message) => {
     if (message?.type === 'harnesses-refresh-requested') void refresh();
   });
+  // Model inventory learned from a new account becomes visible without reopening the plugin.
+  setInterval(() => { void refresh(); }, 30000);
   void refresh();
 })();

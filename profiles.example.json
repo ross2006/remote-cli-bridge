@@ -1,31 +1,164 @@
 {
-  "version": 1,
+  "version": 2,
   "profiles": {
-    "codex": {
+    "claude-west": {
+      "driver": "claude",
+      "name": "Claude West",
       "host": "192.0.2.10",
       "user": "agent",
       "identityFile": "~/.ssh/remote_agent",
-      "knownHostsFile": "~/.ssh/known_hosts",
-      "proxy": { "port": 17893, "expectedPeer": "198.51.100.10" }
-    },
-    "claude": {
-      "host": "192.0.2.10",
-      "user": "agent",
-      "identityFile": "~/.ssh/remote_agent",
-      "proxy": { "port": 17893, "expectedPeer": "198.51.100.10" },
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      },
+      "models": [
+        {
+          "id": "haiku",
+          "name": "Haiku"
+        }
+      ],
       "samplePort": 18457
     },
-    "antigravity": {
+    "claude-east": {
+      "driver": "claude",
+      "name": "Claude East",
+      "host": "192.0.2.11",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      },
+      "models": [
+        {
+          "id": "sonnet",
+          "name": "Sonnet"
+        }
+      ]
+    },
+    "codex-work": {
+      "driver": "codex",
+      "name": "Codex Work",
       "host": "192.0.2.20",
       "user": "agent",
       "identityFile": "~/.ssh/remote_agent",
-      "proxy": { "port": 17893, "expectedPeer": "198.51.100.10" }
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      }
+    },
+    "openrouter": {
+      "driver": "opencode",
+      "name": "OpenRouter",
+      "host": "192.0.2.20",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      },
+      "cwd": "/srv/agents/openrouter",
+      "models": [
+        {
+          "id": "openrouter/z-ai/glm-5.4",
+          "name": "GLM 5.4 · OpenRouter"
+        }
+      ]
+    },
+    "glm-coding": {
+      "driver": "opencode",
+      "name": "Z.AI GLM",
+      "host": "192.0.2.21",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      },
+      "cwd": "/srv/agents/glm",
+      "models": [
+        {
+          "id": "zai-coding-plan/glm-5.4",
+          "name": "GLM 5.4 · Z.AI"
+        }
+      ]
+    },
+    "antigravity": {
+      "driver": "antigravity",
+      "name": "Antigravity",
+      "host": "192.0.2.30",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      }
     },
     "grok": {
-      "host": "192.0.2.20",
+      "driver": "grok",
+      "name": "Grok Build",
+      "host": "192.0.2.30",
       "user": "agent",
       "identityFile": "~/.ssh/remote_agent",
-      "proxy": { "port": 17893, "expectedPeer": "198.51.100.10" }
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      }
+    },
+    "kimi": {
+      "driver": "kimi",
+      "name": "Kimi Code",
+      "host": "192.0.2.30",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      }
+    },
+    "qwen": {
+      "driver": "qwen",
+      "name": "Qwen Code",
+      "host": "192.0.2.30",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      }
+    },
+    "deepseek": {
+      "driver": "deepseek",
+      "name": "DeepSeek Harness",
+      "host": "192.0.2.30",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      }
+    },
+    "minimax": {
+      "driver": "minimax",
+      "name": "MiniMax Code",
+      "host": "192.0.2.30",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      }
+    },
+    "codebuddy": {
+      "driver": "codebuddy",
+      "name": "CodeBuddy",
+      "host": "192.0.2.30",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": {
+        "port": 17893,
+        "expectedPeer": "198.51.100.10"
+      }
     }
   }
 }

@@ -4,24 +4,27 @@ Remote CLI Bridge is an independent Cindy plugin that connects a **local Cindy c
 
 [Source code](https://github.com/ross2006/remote-cli-bridge) · [Downloads](https://github.com/ross2006/remote-cli-bridge/releases)
 
-## Support in 0.1.0
+## Supported connectors
 
-| Engine | Runtime on your SSH host | Models and usage |
+| Cindy entry | Remote CLI | Models and usage |
 | --- | --- | --- |
-| Codex | A current Codex CLI with `codex app-server --listen stdio://` | Live model catalog, per-turn tokens and account rate-limit windows when the app server supplies them |
-| Claude CLI | Anthropic's unmodified Claude Code with documented `--bare -p` and `stream-json` support | Configurable model list and per-turn tokens. Use an Anthropic-supported authentication method for headless integrations, such as an API key configured on the SSH host |
-| Antigravity | Antigravity CLI 1.5+ with `agy acp` and its own saved login | ACP model discovery and usage fields when reported by the agent. Account quota through `agy usage --json` on 1.5.22+ when the login supplies it |
-| Grok Build | Grok Build with `grok agent stdio` and its own cached sign-in | ACP model discovery and usage fields when reported by the agent. For account credit usage, use the vendor's `/usage` |
+| Remote Codex | `codex app-server --listen stdio://` | Live models, turn tokens, and available account rate limits |
+| Remote Claude CLI | `claude --bare -p` | Profile-specific models and turn tokens. Configure a supported headless credential on the SSH host. |
+| Remote OpenCode | `opencode acp` | Models configured in that OpenCode account, including Z.AI GLM and OpenRouter, plus reported turn tokens |
+| Remote ACP | `agy acp`, `grok agent stdio`, `kimi acp`, `qwen --acp`, `dsh --profile acp`, `mcode acp`, `codebuddy --acp`, or a custom ACP v1 command | Models and usage reported by the CLI. Supported Antigravity logins with CLI 1.5.22+ also expose account quota. |
 
-The public Claude adapter does not implement subscription login or the private subscription quota endpoint. Sign-in and billing are handled by the CLI and provider where the CLI runs. The plugin never asks for credentials in Cindy. Native ACP model lists may vary by CLI release and authentication; `models` lets you provide a list manually. Continuing a disconnected Antigravity or Grok conversation requires the CLI to advertise ACP resume or load. Text is supported in this release.
+The public Claude adapter uses supported programmatic authentication. Each CLI manages its own credentials and billing on the SSH host. To use GLM or OpenRouter, connect that service in the remote OpenCode installation and put its exact model IDs in the profile. [Z.AI setup for OpenCode](https://docs.z.ai/devpack/tool/opencode) · [OpenCode providers](https://opencode.ai/docs/providers)
 
-## Install and configure
+## Configure and manage accounts
 
-1. Install the CLI on the remote host, and authenticate using its official workflow as the remote OS user that SSH will use. Ensure the executable is available to a noninteractive SSH command. Set `command` to its absolute path on the server if needed. A remote Claude installation that needs an environment variable can use a private, user-owned remote launcher that loads it and runs the original CLI. The launcher's path goes in `command`.
-2. Copy [profiles.example.json](profiles.example.json) to `~/.config/cindy-remote-cli/profiles.json` on the Cindy computer. Keep only the engine blocks you want. Replace the example address, proxy exit, user, and key path. The `host` is a literal IPv4 or IPv6 address. The host key must already be verified and present in the configured `knownHostsFile`. Use a dedicated key for this host.
-3. In Cindy 0.1.172 or later on macOS, open **Plugins → Add plugin → Install from file** and select the `.cindy` file. Review the Node permission prompt. Open **New → Local** and choose an engine beginning with **Remote ·**. Open **Usage details** in the chat for available account quota. Reopen the picker or refresh the plugin after a profile change.
+1. Install and authenticate the CLI on each SSH host under the remote OS user you will connect with. Ensure the CLI is in that user's noninteractive PATH, or put its absolute path in `command`. Configure the verified host key in the local `knownHostsFile`.
+2. Copy [profiles.example.json](profiles.example.json) to `~/.config/cindy-remote-cli/profiles.json`. Add a named profile per host and account. Profile IDs such as `claude-west` and `claude-east` identify separate connections, even when they use the same CLI. Use different remote OS users or different remote launchers with separate auth and data directories when two accounts use the same VPS. Keep these launchers and all credentials on their respective hosts.
+3. Install the `.cindy` package through **Plugins → Add plugin → Install from file**. Review the Node permission prompt. Open **Settings → Providers**, select the applicable connector, and add each profile as a **separate provider**. Choose **Connect a remote profile** and enter the local **profile ID**. This field takes a name from the file. Do not enter a key or a password.
+4. Pick an independent provider in **New → Local**. Manage each provider's model switches in its own **Settings → Providers** page. A profile's optional `models` array enforces exactly which IDs that connection accepts. For example, a Claude profile may keep Haiku and a separate Claude profile may keep Sonnet. The parent connector publishes a shared inventory for Cindy's picker. An individual profile refuses any model outside its own allowlist. **Usage details** reflects data the selected account's CLI makes available.
 
-For another ACP v1 CLI, use one of the two native ACP preset slots. Set its `command` and `acpArgs` in the local profile, then rename that provider in Cindy. The manifest exposes four slots, one for each preset. `cwd` defaults to `/tmp` on the SSH host and may be set to a dedicated remote directory if the CLI expects one.
+Cindy 0.1.172 limits each connector's account records to 32. The generic Remote ACP connector shares that limit across its drivers. Keep older `version: 1` files for single-account connections or migrate to `version: 2` to give each account a separate provider.
+
+The `driver` field accepts `codex`, `claude`, `opencode`, `antigravity`, `grok`, `kimi`, `qwen`, `deepseek`, `minimax`, and `codebuddy`. For another ACP v1 CLI, set `driver` to `acp` and provide `command` and `acpArgs`. The working directory `cwd` defaults to `/tmp` on the SSH host. Reopening a native ACP conversation requires the CLI to advertise resume or load. This release forwards text prompts.
 
 ## Network and tool boundaries
 

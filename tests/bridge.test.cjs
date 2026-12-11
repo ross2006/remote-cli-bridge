@@ -206,3 +206,93 @@ test('loopback sample MCP only accepts its random URL and saves the actual calcu
     assert.equal(fs.readFileSync(path.join(profiles.base, 'results', path.dirname(summary.saved), 'interpretation.md'), 'utf8'), 'Synthetic interpretation\n');
   } finally { sample.close(); }
 });
+
+test('two Claude providers keep their own host, model allowlist, binding and usage', async () => {
+  const { run } = require('../plugin/worker.cjs');
+  const { bindProfile, resolveProfile } = require('../plugin/accounts.cjs');
+  const first = { ...fixture, driver: 'claude', name: 'Account A', models: [{ id: 'haiku', name: 'Haiku' }] };
+  const second = { ...fixture, host: '192.0.2.11', driver: 'claude', name: 'Account B', models: [{ id: 'sonnet', name: 'Sonnet' }] };
+  const file = { version: 2, profiles: { 'first-cc': first, 'second-cc': second } };
+  const savedConfig = fs.readFileSync(config);
+  const dir = (n) => path.join(home, 'plugin-engine-accounts', 'remote-cli-bridge', 'claude',
+    'cindy-aaaaaaaaaaaa-00000000-0000-4000-8000-00000000000' + n);
+  fs.mkdirSync(dir(1), { recursive: true });
+  fs.mkdirSync(dir(2), { recursive: true });
+  for (const id of Object.keys(file.profiles)) {
+    routes[id] = (args) => {
+      assert.deepEqual(args, ['--version']);
+      const process = child(() => {});
+      setImmediate(() => {
+        process.stdout.write('2.1.0 (Claude Code)\n');
+        process.kill();
+      });
+      return process;
+    };
+  }
+  fs.writeFileSync(config, JSON.stringify(file));
+  const params = (directory, secret) => ({ harnessId: 'claude', accountDir: directory, methodId: 'remote-profile', secret });
+  try {
+    const hostCatalog = await run('catalog');
+    const claudeEntry = hostCatalog.find((item) => item.id === 'claude');
+    assert.deepEqual(claudeEntry.models.map((model) => model.id), ['haiku', 'sonnet']);
+    assert.equal(claudeEntry.accounts.methods[0].id, 'remote-profile');
+    assert.deepEqual(await run('accountLogin', params(dir(1), 'first-cc')), { ok: true });
+    assert.deepEqual(await run('accountLogin', params(dir(2), 'second-cc')), { ok: true });
+    const status1 = await run('accountStatus', params(dir(1)));
+    const status2 = await run('accountStatus', params(dir(2)));
+    assert.equal(status1.identity.name, 'Account A');
+    assert.equal(status2.identity.name, 'Account B');
+    assert.notEqual(status1.fingerprint, status2.fingerprint);
+    assert.deepEqual(status1.models, ['haiku']);
+    assert.deepEqual(status2.models, ['sonnet']);
+    assert.equal((await resolveProfile('claude', dir(1))).host, '192.0.2.10');
+    assert.equal((await resolveProfile('claude', dir(2))).host, '192.0.2.11');
+    assert.equal(await run('usage', params(dir(1))), null);
+    const remote = await claude.start(await resolveProfile('claude', dir(1)), null, () => {});
+    assert.throws(() => remote.setModel('sonnet'), /unavailable/);
+    await assert.rejects(resolveProfile('claude'), /separate remote account/);
+    await assert.rejects(bindProfile('claude', dir(1), 'second-cc'), /silently rebound/);
+    fs.writeFileSync(config, JSON.stringify({ ...file, profiles: { ...file.profiles, 'first-cc': {
+      ...first, host: '192.0.2.99',
+    } } }));
+    await assert.rejects(resolveProfile('claude', dir(1)), /host or login changed/);
+    assert.equal((await resolveProfile('claude', dir(2))).host, '192.0.2.11');
+  } finally {
+    fs.writeFileSync(config, savedConfig);
+  }
+});
+
+test('OpenCode applies its profile allowlist before a prompt and preserves model usage', async () => {
+  const allowed = 'openrouter/z-ai/glm-5.4';
+  const unavailable = 'zai-coding-plan/glm-5.4';
+  let selected = unavailable;
+  routes['router-glm'] = (args) => {
+    assert.deepEqual(args, ['acp']);
+    return child((raw, send) => {
+      const p = JSON.parse(raw);
+      const reply = (result) => send({ id: p.id, result });
+      const configOptions = () => [{ id: 'model', category: 'model', currentValue: selected,
+        options: [{ value: unavailable, name: 'Direct' }, { value: allowed, name: 'Routed' }] }];
+      if (p.method === 'initialize') reply({ protocolVersion: 1 });
+      if (p.method === 'session/new') reply({ sessionId: 'router', configOptions: configOptions() });
+      if (p.method === 'session/set_config_option') {
+        selected = p.params.value;
+        reply({ configOptions: configOptions() });
+      }
+      if (p.method === 'session/prompt') {
+        assert.equal(selected, allowed);
+        reply({ stopReason: 'end_turn', usage: { inputTokens: 6, outputTokens: 4 } });
+      }
+    });
+  };
+  const profile = profiles.getProfile('router-glm', { version: 2, profiles: { 'router-glm': {
+    ...fixture, driver: 'opencode', models: [{ id: allowed, name: 'Router GLM' }],
+  } } });
+  const agent = await native.start(profile, null, () => {});
+  try {
+    const thread = await agent.open();
+    assert.deepEqual(thread.options[0].options.map((option) => option.value), [allowed]);
+    await assert.rejects(agent.setModel(unavailable), /not enabled/);
+    assert.deepEqual((await agent.prompt('Synthetic request')).usage, { inputTokens: 6, outputTokens: 4 });
+  } finally { agent.close(); }
+});
