@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "profiles": {
+    "codex": {
+      "host": "192.0.2.10",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "knownHostsFile": "~/.ssh/known_hosts",
+      "proxy": { "port": 17893, "expectedPeer": "198.51.100.10" }
+    },
+    "claude": {
+      "host": "192.0.2.10",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": { "port": 17893, "expectedPeer": "198.51.100.10" },
+      "samplePort": 18457
+    },
+    "antigravity": {
+      "host": "192.0.2.20",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": { "port": 17893, "expectedPeer": "198.51.100.10" }
+    },
+    "grok": {
+      "host": "192.0.2.20",
+      "user": "agent",
+      "identityFile": "~/.ssh/remote_agent",
+      "proxy": { "port": 17893, "expectedPeer": "198.51.100.10" }
+    }
+  }
+}

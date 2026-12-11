@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 3,
+  "id": "remote-cli-bridge",
+  "name": "Remote CLI Bridge",
+  "version": "0.1.0",
+  "minCindyVersion": "0.1.172",
+  "description": "Connect Cindy to remote CLI agents over SSH. Supports Codex, Claude CLI, Antigravity and Grok Build.",
+  "readme": { "en": "README.md" },
+  "entry": "main.js",
+  "launch": "resident",
+  "node": {
+    "entry": "worker.cjs",
+    "protocol": "json-rpc-stdio",
+    "entries": [
+      "codex-harness.cjs",
+      "claude-harness.cjs",
+      "antigravity-harness.cjs",
+      "grok-harness.cjs"
+    ]
+  },
+  "harnesses": [
+    {
+      "id": "codex",
+      "name": "Remote · Codex",
+      "protocol": "acp",
+      "entry": "codex-harness.cjs",
+      "standaloneProvider": true
+    },
+    {
+      "id": "claude",
+      "name": "Remote · Claude CLI",
+      "protocol": "acp",
+      "entry": "claude-harness.cjs",
+      "standaloneProvider": true
+    },
+    {
+      "id": "antigravity",
+      "name": "Remote · Antigravity",
+      "protocol": "acp",
+      "entry": "antigravity-harness.cjs",
+      "standaloneProvider": true
+    },
+    {
+      "id": "grok",
+      "name": "Remote · Grok Build",
+      "protocol": "acp",
+      "entry": "grok-harness.cjs",
+      "standaloneProvider": true
+    }
+  ]
+}
