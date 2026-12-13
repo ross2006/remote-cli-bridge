@@ -2,54 +2,31 @@
   "schemaVersion": 3,
   "id": "remote-cli-bridge",
   "name": "Remote CLI Bridge",
-  "version": "0.1.3",
+  "version": "0.2.4",
   "minCindyVersion": "0.1.172",
-  "description": "Use separate SSH accounts in Cindy for Codex, Claude Code, Antigravity, Grok Build, OpenCode (GLM and OpenRouter), Kimi, Qwen, DeepSeek, MiniMax, and CodeBuddy.",
+  "description": "One provider for up to 32 SSH accounts. Use Codex, Claude Code, Antigravity, Grok Build, OpenCode (GLM and OpenRouter), Kimi, Qwen, DeepSeek, MiniMax and CodeBuddy. Optional Mac project tools and same-account Claude Code remote tasks.",
   "readme": {
     "en": "README.md"
   },
   "icon": "icon.png",
+  "settingsHtml": "settings.html",
   "entry": "main.js",
   "launch": "resident",
   "node": {
     "entry": "worker.cjs",
     "protocol": "json-rpc-stdio",
     "entries": [
-      "codex-harness.cjs",
-      "claude-harness.cjs",
-      "opencode-harness.cjs",
-      "acp-harness.cjs"
+      "claude-harness.cjs"
     ]
   },
   "harnesses": [
     {
-      "id": "codex",
-      "name": "Remote · Codex",
-      "protocol": "acp",
-      "entry": "codex-harness.cjs",
-      "standaloneProvider": true
-    },
-    {
       "id": "claude",
-      "name": "Remote · Claude CLI",
+      "name": "Remote CLI Bridge",
       "protocol": "acp",
       "entry": "claude-harness.cjs",
       "standaloneProvider": true
-    },
-    {
-      "id": "opencode",
-      "name": "Remote OpenCode",
-      "protocol": "acp",
-      "entry": "opencode-harness.cjs",
-      "standaloneProvider": true
-    },
-    {
-      "id": "acp",
-      "name": "Remote ACP",
-      "protocol": "acp",
-      "entry": "acp-harness.cjs",
-      "standaloneProvider": true
     }
   ],
-  "releaseNotes": "Adds reasoning effort selection for Codex, Claude Code, and native ACP sessions that advertise supported levels. The bridge validates and remembers the choice per chat."
+  "releaseNotes": "On Mac, use Add account in Providers to create or select an SSH connection. Expand workspace commands to see progress, filtered output and exit status. Claude Code cross-device sessions now stay connected when the CLI confirms a requested host tool was unavailable. The bridge does not replay commands or grant new permissions."
 }

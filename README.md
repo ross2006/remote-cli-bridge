@@ -1,63 +1,68 @@
 # Remote CLI Bridge for Cindy
 
-Remote CLI Bridge is an independent Cindy plugin that connects a **local Cindy chat** to CLI agents running under your account on an SSH host. It uses Cindy's ACP engine interface and starts the installed CLI over SSH on demand. It ships no remote daemon, vendor binary, credential, or proxy configuration from any real machine.
+One **Remote CLI Bridge** provider connects Cindy to CLI agents over SSH. Each account keeps its own login on the SSH host, model allowlist, chat history and usage. The bridge starts the CLI on demand. There is no Cindy installation or bridge daemon on the SSH host.
 
-Supported CLIs include **Codex**, **Claude Code**, **Antigravity**, **Grok Build**, **OpenCode** (including GLM and OpenRouter), **Kimi Code**, **Qwen Code**, **DeepSeek Harness**, **MiniMax Code**, and **CodeBuddy**.
+## Follow a workspace command
 
-[Source code](https://github.com/ross2006/remote-cli-bridge) · [Downloads](https://github.com/ross2006/remote-cli-bridge/releases)
+Expand the command in Cindy to see the filtered input, job reference, elapsed time and output preview. A long Mac command updates its original card while the CLI polls Wait. The preview uses complete lines from the captured output, so programs that buffer output may show only elapsed time. A nonzero exit marks the card as failed. The final result shows the exit code, elapsed time and combined stdout and stderr. Commands with no output say so explicitly. Long previews are shortened. Save full results to a file in the workspace.
 
-## Supported connectors
+These cards cover tools executed through the bridge. Tools internal to an external CLI may not be reported. Cross-device tasks use the controller's result and may lack a numeric exit code. Permission requests still use the original arguments. Commands and output can become part of Cindy chat history. Keep sensitive data out of commands and printed output even with filtering enabled.
 
-| Cindy entry | Remote CLI | Models and usage |
-| --- | --- | --- |
-| Remote Codex | `codex app-server --listen stdio://` | Live models, turn tokens, and available account rate limits |
-| Remote Claude CLI | `claude --bare -p` | Profile-specific models and turn tokens. Configure a supported headless credential on the SSH host. |
-| Remote OpenCode | `opencode acp` | Models configured in that OpenCode account, including Z.AI GLM and OpenRouter, plus reported turn tokens |
-| Remote ACP | `agy acp`, `grok agent stdio`, `kimi acp`, `qwen --acp`, `dsh --profile acp`, `mcode acp`, `codebuddy --acp`, or a custom ACP v1 command | Models and usage reported by the CLI. Supported Antigravity logins with CLI 1.5.22+ also expose account quota. |
+### If Claude Code requests a missing host tool
 
-The public Claude adapter uses supported programmatic authentication. Each CLI manages its own credentials and billing on the SSH host. To use GLM or OpenRouter, connect that service in the remote OpenCode installation and put its exact model IDs in the profile. [Z.AI setup for OpenCode](https://docs.z.ai/devpack/tool/opencode) · [OpenCode providers](https://opencode.ai/docs/providers)
+During a cross-device task, a skill or model may request a native shell or file tool that the remote CLI does not provide. When the CLI explicitly confirms the tool was unavailable, Cindy shows a failed tool card and the session can continue through the approved workspace tools. The bridge never reruns the command on another computer. It still stops the task if the CLI exposes unexpected tools or cannot confirm the rejection. Check saved outputs before retrying an interrupted task.
 
-## Configure and manage accounts
+## Set up a connection
 
-1. Install and authenticate the CLI on each SSH host under the remote OS user you will connect with. Ensure the CLI is in that user's noninteractive PATH, or put its absolute path in `command`. Configure the verified host key in the local `knownHostsFile`.
-2. Copy [profiles.example.json](profiles.example.json) to `~/.config/cindy-remote-cli/profiles.json`. Add a named profile per host and account. Profile IDs such as `claude-west` and `claude-east` identify separate connections, even when they use the same CLI. Use different remote OS users or different remote launchers with separate auth and data directories when two accounts use the same VPS. Keep these launchers and all credentials on their respective hosts.
-3. Install the `.cindy` package through **Plugins → Add plugin → Install from file**. Review the Node permission prompt. Open **Settings → Providers**, select the applicable connector, and add each profile as a **separate provider**. Choose **Connect a remote profile** and enter the local **profile ID**. This field takes a name from the file. Do not enter a key or a password.
-4. Pick an independent provider in **New → Local**. Manage each provider's model switches in its own **Settings → Providers** page. A profile's optional `models` array enforces exactly which IDs that connection accepts. For example, a Claude profile may keep Haiku and a separate Claude profile may keep Sonnet. The parent connector publishes a shared inventory for Cindy's picker. An individual profile refuses any model outside its own allowlist. **Usage details** reflects data the selected account's CLI makes available.
+1. Install and sign in to your CLI under the remote OS user. Check noninteractive SSH access, the CLI path and the host key. Use a dedicated, trusted account. Separate users or launchers with independent data directories are needed for multiple logins on the same host.
+2. Install the .cindy file using **Plugins → Add plugin → Install from file**. Review the Node permission. On a Mac, go to **Settings → Providers → Remote CLI Bridge → Add account**. The bridge opens a temporary page on this Mac in your default browser. You can select an existing proxied profile or add a new SSH connection.
+3. Choose your CLI, enter a recognizable account label, server IP, SSH username, port and private key **path**. Enter your dedicated SOCKS5 port and expected exit IP. Never paste a private key, password or access token. Enable project commands only if needed. **连接并绑定** checks the proxy and remote CLI, saves the profile locally and binds it to the Cindy account. The check cannot guarantee model access or subscription validity.
+4. Start a local chat with the desired account. Use the model switches in Providers. Cindy manages disabled models under **Disabled**. Use the account's `models` list for a strict allowlist. Choose reasoning effort when the active CLI reports supported levels. Usage details depend on the CLI and account. Missing usage does not mean zero consumption.
 
-Cindy 0.1.172 limits each connector's account records to 32. The generic Remote ACP connector shares that limit across its drivers. Keep older `version: 1` files for single-account connections or migrate to `version: 2` to give each account a separate provider.
+**Available** means the connector can accept account setup. An account must be bound to start a chat. The login page listens on loopback only. It closes on binding, cancellation or after ten minutes. If the page expires, start again from Add account. To edit a saved connection, use **Open plugin**. On hosts without the Mac setup page, use the plugin editor and enter your saved profile ID in Cindy's account dialog.
 
-The `driver` field accepts `codex`, `claude`, `opencode`, `antigravity`, `grok`, `kimi`, `qwen`, `deepseek`, `minimax`, and `codebuddy`. For another ACP v1 CLI, set `driver` to `acp` and provide `command` and `acpArgs`. The working directory `cwd` defaults to `/tmp` on the SSH host. Reopening a native ACP conversation requires the CLI to advertise resume or load. This release forwards text prompts.
+Profiles live in `~/.config/cindy-remote-cli/profiles.json`. The editor keeps stored addresses, SSH usernames and key paths off the page. Blank fields for these values preserve existing settings. To change an already bound account's SSH route, add a new profile and bind it separately. Legacy, direct and demo profiles remain file-managed. Advanced users can refer to [profiles.example.json](profiles.example.json). Its addresses are placeholders.
 
-## Network and tool boundaries
+### Upgrading from 0.1.x
 
-- Use a dedicated loopback SOCKS5 port with a single, trusted upstream and no direct or failover routes. Configure this in Clash or another compatible proxy before connecting. Provide that upstream's exit address as `proxy.expectedPeer`. The connector checks the SOCKS exit over HTTPS to a numeric address before starting SSH and checks the peer seen by the SSH host before launching the CLI. Use the pinned listener for **all** traffic on that port. A general rule-based listener can route the public probe and the SSH destination differently, and the destination can see an incorrect source address before the remote check aborts.
-- `direct: true` is an explicit opt-in for connections where the remote host may see your direct source address. Omit it for a proxied profile. The plugin never falls back from SOCKS to direct SSH. SOCKS itself can see your source address.
-- Cindy's host briefing, working directory and registered tools are not passed through. The bridge sends the final user text block and filters common IPv4, IPv6, DNS configuration lines and local paths. This is a filter for common patterns, not a data-loss prevention system. The text and any tool summary you choose to send are visible to the SSH host and the configured inference service. Remote agents may use their own remote workspace and remote tools according to their CLI settings.
-- The bridge declines local terminal, filesystem and permission requests from remote ACP servers. In Codex it uses the read-only remote sandbox and no automatic approvals. It does not mount your Mac workspace. Use an SSH account and a remote directory you trust.
+Version 0.2 uses one provider declaration and keeps the original Claude account key. Reconnect former Codex, OpenCode and ACP accounts under Remote CLI Bridge using the same profile IDs. Older chats bound to a removed provider may require a new chat. The plugin never rewrites old Cindy account records. All CLI types share a limit of **32 accounts** and a catalog of **200 models**. Cindy can still show each connected account separately. The catalog merges identical model IDs and shows common effort levels. The active session rechecks model and effort choices against its own account.
 
-### Run the Mac sample analysis
+## Drivers
 
-Set a free port such as `"samplePort": 18457` on the engine profile. The remote SSH account needs loopback remote forwarding, with `GatewayPorts no` or `clientspecified`. The endpoint is bound to loopback on both ends and guarded by a random per-connection URL. Use different remote ports for simultaneous chats. Native ACP engines must advertise HTTP MCP to use this option.
+| Driver | Remote command and features |
+| --- | --- |
+| `claude` | Claude Code print mode with model and effort selection, turn tokens and reported rate limits. For a compatible signed-in CLI set `claudeAuth` to `existing`. The legacy default `bare` requires credentials supported by that CLI's bare mode. |
+| `codex` | Codex app-server with model selection, reasoning effort, turn tokens and account rate limits when available. |
+| `opencode` | OpenCode ACP, including GLM and OpenRouter configured on the host. Use exact model IDs. |
+| `antigravity`, `grok` | Antigravity and Grok Build ACP. Compatible Antigravity versions also report quota. |
+| `kimi`, `qwen`, `deepseek`, `minimax`, `codebuddy` | Kimi Code, Qwen Code, DeepSeek Harness, MiniMax Code and CodeBuddy ACP. Model controls and tokens depend on the CLI. |
+| `acp` | Another ACP v1 CLI. Supply `command` and `acpArgs`. |
 
-Open a new chat and ask the agent to call **run_sample_analysis** once and explain the difference between the two group means. The built-in tool uses synthetic data and accepts no paths, files, or commands. Results go under `~/.config/cindy-remote-cli/results/<run-id>/`. A completed turn saves `summary.json`, the interpretation when text was returned, and usage when the CLI provided token counts. Expected means are 10 and 14. This tool is independent of any local installation of Python.
+Use `command` for an absolute executable path if needed. The remote `cwd` defaults to `/tmp`. Reopening an ACP conversation requires resume or load support. The bridge accepts text prompts. It sends the last user text block and drops the Cindy host briefing.
 
-## Reasoning effort and model visibility
+## Projects and permissions
 
-Choose an effort from the model's Customize menu when the remote CLI advertises supported levels. Codex reads the App Server model catalog. Claude Code reads the headless model catalog and remote effort setting when available. Native ACP connectors expose the selected model's `thought_level` options when their CLI supports them. The available levels depend on the remote account, model, and CLI version.
+**General command access.** The Mac runner accepts arbitrary shell pipelines, installed command-line tools, compilers and project scripts, subject to the sandbox. There is no language or executable allowlist. Check availability with `command -v`. Tools must work offline and cannot require SSH, private account files, GUI automation or access outside the permitted roots.
 
-Cindy currently manages closed ACP models under **Settings → Providers → Models → Disabled**. Turning off a model removes it from the chat picker. The per-profile `models` list also limits the models the bridge accepts for that account.
+It searches system tools, Apple Command Line Tools, standard Homebrew and MacPorts installations, common runtime managers and local binary directories. Those tool directories are readable inside the sandbox. Keep credentials out of them. For another tool, place a self-contained distribution in `~/.local/opt/<tool>/bin` or the project's `.tools/bin`. Scripts inside the project can also be invoked by relative path. External symlinks do not grant access to their destination. Shell startup files, background services and the user's environment are not inherited.
 
-## Development and verification
+- **Chat only** is the default. A remote CLI may have tools on its own host. It has no bridge access to your project in this mode.
+- **Selected Mac project** is opt-in. Set a free `workspacePort` above 1023, open a new local chat and choose a specific project folder under your home directory. The bridge starts a restricted command runner at that exact root. For example, ask for a summary of `3/scores.csv` saved as `3/summary.txt`. Review each requested command in Cindy. Commands can modify and delete project files. Keep backups and keep sensitive data outside the project. The runner uses macOS sandbox-exec, a temporary home, UTC, selected installed runtimes and a network deny rule. It blocks common SSH and credential paths. System tools and packages must already be installed and readable. It does not scan subfolders to choose a working directory. A changed root or workspace mode requires a new chat.
+- **Allow remote use** supports same-account Claude Code tasks when a Claude profile is configured. Enable it in Cindy on the bridge computer if desired. The initiating computer supplies its Cindy executor. The plugin checks that endpoint, keeps its bearer credential locally, sends only selected tool descriptions and filtered text results to the CLI, and requests approval through Cindy. Permissions and isolation on the initiating computer depend on its own executor. The bridge computer's local project runner is never a fallback. Guest tasks, host-only tasks and cross-device requests to other drivers are rejected. A mixed catalog can show the switch on an unsupported account.
+- **Synthetic demo** is separate. Set `samplePort` instead of `workspacePort` and start a message with `/sample` to request `run_sample_analysis`. Results are written under `~/.config/cindy-remote-cli/results/`. Ordinary prompts cannot run this example.
 
-```sh
-node --test tests/*.test.cjs
-python3 build.py
-```
+Tools require SSH loopback remote forwarding with GatewayPorts set to no or clientspecified. Use different ports for simultaneous connections to the same host. The bridge creates a random per-session endpoint. The task host and its administrator must be trusted. Native ACP drivers must support HTTP MCP and permit the tool. Codex runs with a read-only remote sandbox. The bridge denies arbitrary client-side requests from third-party ACP servers.
 
-No runtime npm or Python dependency is required on the Cindy computer. The build uses Python's standard library to write the cartridge archive. The source includes protocol fixture tests for each CLI and a test of the real loopback MCP server. These tests don't log into real provider accounts. A separate isolated smoke run verified model listing and thread creation against a real Codex app server without sending a model prompt. Run a logged-in smoke test on your own configured SSH targets before relying on a given provider. The source is MIT-licensed and is unaffiliated with Cindy and the CLI vendors.
+The plugin has no fixed wall-clock limit on a prompt. Longer foreground Mac commands return a job ID after 30 seconds. The CLI should poll **Wait** until completion. Cancel, turn end and closing a session stop outstanding commands. Avoid detached background work. Connection setup and probes have deadlines. Cindy, the CLI, SSH or an upstream service may still interrupt a run. Check saved outputs before retrying. Tool input and output sizes are bounded. Write large results to project files and return summaries.
 
-- [Cindy harness reference](https://github.com/makecindy/cindy/blob/v0.1.172/apps/desktop/resources/system-skills/cindy-plugin-creator/references/plugin-harnesses.md)
-- [Codex App Server](https://learn.chatgpt.com/docs/app-server)
-- [Claude Code headless usage](https://code.claude.com/docs/en/headless) and [authentication policy](https://code.claude.com/docs/en/legal-and-compliance)
-- [Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/) and [quota monitoring](https://antigravity.google/docs/cli/commands/usage/)
-- [Grok Build ACP](https://docs.grok.com/build/cli/headless-scripting)
+## Privacy and trust
+
+Use a single trusted upstream on a dedicated loopback SOCKS5 port with no direct route or failover. Set `proxy.expectedPeer` to the expected exit address. The bridge checks the exit via HTTPS to a numeric destination and checks the peer seen by the SSH host before starting the CLI. If the proxy routes these destinations differently, SSH can expose the wrong address before the second check fails. The plugin never falls back to direct SSH. The optional `direct: true` explicitly exposes the connection's source address to the SSH host.
+
+The bridge filters common IP addresses, DNS configuration, regional settings, local paths and credential patterns from outgoing text. Filtering cannot reliably catch encoded secrets or all location clues. Prompts and approved tool output can reach the SSH host and model service. Treat files as untrusted input and review commands before allowing them. Use a trusted project and a trusted remote CLI.
+
+## Development
+
+Run `node --test tests/*.test.cjs` and `python3 build.py --source`. The packager includes only named files, strips local timestamps and rejects example SSH targets outside documentation ranges. Tests use protocol fixtures and local loopback connections. The Mac workspace test runs on macOS. No vendor account is required for the test suite. The plugin has no runtime npm dependency. This independent MIT-licensed project is unaffiliated with Cindy or the CLI vendors.
+
+[Cindy harness reference](https://github.com/makecindy/cindy/blob/v0.1.172/apps/desktop/resources/system-skills/cindy-plugin-creator/references/plugin-harnesses.md) · [Claude Code](https://code.claude.com/docs/en/headless) · [OpenCode providers](https://opencode.ai/docs/providers)

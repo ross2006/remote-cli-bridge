@@ -3,7 +3,7 @@ const { publicModels, ssh, visibleModels } = require('./profiles.cjs');
 
 async function connect(profile, sample) {
   const args = [...profile.nativeArgs];
-  if (sample) args.push('-c', 'mcp_servers.cindy_sample.url=' + JSON.stringify(sample.url));
+  if (sample) args.push('-c', 'mcp_servers.' + (sample.name ?? 'cindy_sample') + '.url=' + JSON.stringify(sample.url));
   const wire = new Wire(await ssh(profile, args, sample), false);
   try {
     wire.on('packet', (packet) => {
@@ -111,13 +111,8 @@ async function start(profile, sample, notify) {
       return picker(models, model, effort);
     },
     async prompt(text) {
-      let timer;
       try {
         return await new Promise((resolve, reject) => {
-          timer = setTimeout(() => {
-            wire.close();
-            reject(new Error('The remote Codex turn timed out.'));
-          }, 180000);
           turn = { resolve, reject, text: '', usage: {}, cancelRequested: false };
           wire.request('turn/start', { threadId: remoteId, ...(model ? { model } : {}),
             ...(effort && effort !== 'auto' ? { effort } : {}),
@@ -129,7 +124,7 @@ async function start(profile, sample, notify) {
             maybeResolve();
           }, reject);
         });
-      } finally { clearTimeout(timer); turn = null; }
+      } finally { turn = null; }
     },
     async cancel() {
       if (!turn) return;

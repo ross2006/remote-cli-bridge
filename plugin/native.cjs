@@ -48,7 +48,7 @@ function setup(profile, init, sample, sessionId) {
   if (sample && !init.agentCapabilities?.mcpCapabilities?.http) {
     throw new Error('This CLI did not advertise MCP over HTTP.');
   }
-  const mcpServers = sample ? [{ type: 'http', name: 'cindy_sample', url: sample.url, headers: [] }] : [];
+  const mcpServers = sample ? [{ type: 'http', name: sample.name ?? 'cindy_sample', url: sample.url, headers: [] }] : [];
   return { cwd: profile.cwd, mcpServers, ...(sessionId ? { sessionId } : {}) };
 }
 
@@ -163,7 +163,7 @@ async function start(profile, sample, notify) {
     },
     async prompt(text) {
       output = '';
-      const response = await wire.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, 180000);
+      const response = await wire.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, null);
       return { stopReason: response.stopReason, usage: response.usage, output };
     },
     cancel() { wire.send({ method: 'session/cancel', params: { sessionId } }); },

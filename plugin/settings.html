@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="settings.css">
+<script defer src="settings.js"></script>
+<title>Remote CLI Bridge · 连接设置</title>
+</head>
+<body>
+<div class="brand" hidden id="brand"><img src="icon.png" alt="" width="36" height="36">Remote CLI Bridge</div>
+<header>
+  <h1><span id="heading">远程连接</span> <small id="count"></small></h1>
+  <div><button id="refresh">刷新</button> <button id="add" hidden>＋ 新增连接</button></div>
+</header>
+<section id="profiles" aria-label="已保存的连接"></section>
+<div id="next" hidden>
+  <div>在供应商中点击 <strong>Add account</strong>，选择已保存的连接。若提示输入 ID，请填写 <code id="saved"></code>。</div>
+  <button id="providers" class="primary">前往供应商 ↗</button>
+</div>
+<form id="editor" hidden autocomplete="off" spellcheck="false">
+  <fieldset id="fields">
+    <div class="grid">
+      <label>远端 CLI
+        <select id="driver">
+          <option value="claude">Claude Code</option><option value="codex">Codex</option>
+          <option value="opencode">OpenCode · GLM / OpenRouter</option>
+          <option value="antigravity">Antigravity</option><option value="grok">Grok Build</option>
+          <option value="kimi">Kimi Code</option><option value="qwen">Qwen Code</option>
+          <option value="deepseek">DeepSeek Harness</option><option value="minimax">MiniMax Code</option>
+          <option value="codebuddy">CodeBuddy</option><option value="acp">自定义 ACP</option>
+        </select>
+      </label>
+      <label>账号名称<input id="name" maxlength="64" placeholder="选填，方便区分多个账号"></label>
+      <label>服务器 IP<input id="host" placeholder="远端主机的 IPv4 或 IPv6"></label>
+      <div class="pair">
+        <label>SSH 用户<input id="user" placeholder="远端用户名"></label>
+        <label>端口<input id="port" type="number" min="1" max="65535" required value="22"></label>
+      </div>
+      <label class="wide">SSH 私钥路径<input id="identityFile" placeholder="~/.ssh/id_ed25519"></label>
+    </div>
+    <p>仅填路径，使用远端 CLI 已有登录。请先核对并信任主机指纹。</p>
+    <section class="block">
+      <h2>固定代理 <small>SOCKS5</small></h2>
+      <div class="grid">
+        <label>本机代理端口<input id="proxyPort" required type="number" min="1" max="65535" placeholder="专用监听端口"></label>
+        <label>代理出口 IP<input id="expectedPeer" placeholder="代理节点的公网 IP"></label>
+      </div>
+      <p>请使用固定出口、无直连回退的专用代理。出口校验失败时停止连接。</p>
+    </section>
+    <section class="block">
+      <label class="switchline"><span>允许在 Mac 项目中运行命令</span><input id="workspace" type="checkbox" role="switch"></label>
+      <div class="grid" id="workspaceOptions" hidden>
+        <label>远端回环转发端口<input type="number" id="workspacePort" min="1024" max="65535" value="18457"></label>
+        <p>仅在所选项目内读写。执行前请核对命令，输出可能发送给远端模型。</p>
+      </div>
+    </section>
+    <details id="advanced">
+      <summary>高级设置</summary>
+      <div class="grid">
+        <label>连接 ID<input id="profileId" required maxlength="48" pattern="[a-z][a-z0-9\-]{0,47}" spellcheck="false" title="以小写字母开头，可包含数字和短横线"></label>
+        <label id="authLabel">Claude 登录方式<select id="claudeAuth"><option value="existing">使用远端已有登录</option><option value="bare">Bare · 远端独立认证</option></select></label>
+        <label>CLI 可执行文件<input id="command" placeholder="默认使用远端 PATH"></label>
+        <label>远端启动目录<input id="cwd" placeholder="/tmp"></label>
+        <label id="argsLabel" class="wide" hidden>ACP 启动参数<textarea id="acpArgs" rows="2" placeholder="每行一个参数，请勿输入密钥"></textarea></label>
+        <label class="wide">已信任的主机文件<input id="knownHostsFile" placeholder="~/.ssh/known_hosts"></label>
+        <label class="wide">允许的模型 ID<textarea id="models" rows="2" placeholder="逗号或换行分隔，留空使用默认模型列表"></textarea></label>
+      </div>
+    </details>
+    <p id="editHint" hidden>留空的主机、SSH 用户、路径、命令及代理出口沿用原值。已绑定的连接如需更换主机或用户，请新增连接。</p>
+    <footer>
+      <button type="button" id="remove" hidden>移除连接</button>
+      <button type="button" id="cancel" hidden>取消</button>
+      <button type="button" id="test">测试连接</button>
+      <button type="submit" id="submit" class="primary">保存连接</button>
+    </footer>
+    <div id="confirm" hidden>移除后，已绑定的聊天将无法继续。远端账号不会删除。
+      <button type="button" id="keep">保留</button><button type="button" id="erase">确认移除</button>
+    </div>
+  </fieldset>
+</form>
+<button id="closeLogin" hidden>取消添加</button>
+<p id="status" role="status" aria-live="polite">正在读取本机连接…</p>
+</body>
+</html>

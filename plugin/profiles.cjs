@@ -23,7 +23,8 @@ const presets = {
   codebuddy: ['codebuddy', '--acp'],
   acp: [],
 };
-const harnesses = ['codex', 'claude', 'opencode', 'acp'];
+// Retain the original Claude harness key so existing Cindy account directories still resolve.
+const harnessId = 'claude';
 const groupOf = (driver) => ['codex', 'claude', 'opencode'].includes(driver) ? driver : 'acp';
 const profileId = /^[a-z][a-z0-9-]{0,47}$/;
 const safeId = /^[a-zA-Z0-9][a-zA-Z0-9_.:/\[\]-]{0,127}$/;
@@ -33,7 +34,7 @@ const remotePath = (value) => text(value) && value.startsWith('/');
 const quote = (value) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 const publicModels = (items) => [...new Map((Array.isArray(items) ? items : [])
   .filter((item) => typeof item?.id === 'string' && safeId.test(item.id) && text(item.name))
-  .map((item) => [item.id, { id: item.id, name: item.name.slice(0, 200), ...effortMetadata(item.efforts, item.defaultEffort) }])).values()].slice(0, 100);
+  .map((item) => [item.id, { id: item.id, name: item.name.slice(0, 200), ...effortMetadata(item.efforts, item.defaultEffort) }])).values()].slice(0, 200);
 
 function visibleModels(profile, advertised) {
   if (!profile.models.length) return advertised;
@@ -58,7 +59,10 @@ function readConfig() {
     if (!stat.isFile() || stat.size > 65536) throw new Error('Invalid profile file.');
     config = JSON.parse(fs.readFileSync(filename, 'utf8'));
   } catch (error) {
-    throw new Error(error.code === 'ENOENT' ? 'Create ~/.config/cindy-remote-cli/profiles.json.' : 'Cannot read the profile file.');
+    const missing = error.code === 'ENOENT';
+    const problem = new Error(missing ? 'Create ~/.config/cindy-remote-cli/profiles.json.' : 'Cannot read the profile file.');
+    problem.noConfig = missing;
+    throw problem;
   }
   if (![1, 2].includes(config?.version) || !config.profiles || typeof config.profiles !== 'object' || Array.isArray(config.profiles)) {
     throw new Error('Invalid profile file.');
@@ -86,6 +90,8 @@ function getProfile(id, config = readConfig()) {
     || (driver === 'acp' && input.acpArgs === undefined)
     || !Array.isArray(nativeArgs) || nativeArgs.length > 16 || !nativeArgs.every(text)
     || (samplePort !== undefined && (!port(samplePort) || samplePort < 1024))
+    || (input.workspacePort !== undefined && (!port(input.workspacePort) || input.workspacePort < 1024 || samplePort !== undefined))
+    || (input.claudeAuth !== undefined && (driver !== 'claude' || !['bare', 'existing'].includes(input.claudeAuth)))
     || (proxy && direct) || typeof direct !== 'boolean') {
     throw new Error('Invalid SSH or CLI profile fields.');
   }
@@ -98,6 +104,7 @@ function getProfile(id, config = readConfig()) {
   const profile = {
     id, driver, name, host, user, cwd, identityFile, knownHostsFile, sshPort, command, nativeArgs, samplePort,
     stockAcp: input.acpArgs === undefined,
+    workspacePort: input.workspacePort, claudeAuth: input.claudeAuth ?? 'bare',
     proxy: direct ? null : { port: proxy.port, expectedPeer: canonicalIp(proxy.expectedPeer) },
     models: publicModels(models ?? defaultModels).map(({ id, name }) => ({ id, name })),
   };
@@ -113,6 +120,7 @@ function getProfile(id, config = readConfig()) {
 }
 
 function listProfiles(config = readConfig()) {
+  if (Object.keys(config.profiles).length > 32) throw new Error('Keep at most 32 profiles across all CLI types.');
   return Object.keys(config.profiles).flatMap((id) => {
     try { return [getProfile(id, config)]; } catch { return []; }
   });
@@ -147,13 +155,25 @@ async function ssh(profile, args, sample) {
       throw new Error('SOCKS5 exit did not match the configured IP. SSH was not started.');
     }
     flags.push('-o', 'ProxyCommand=/usr/bin/nc -X 5 -x ' + endpoint + ' %h %p');
-    guard = 'set -- ${SSH_CONNECTION:-}; [ "${1:-}" = ' + quote(profile.proxy.expectedPeer) + ' ] || exit 91; ';
+    guard = 'expected=' + quote(profile.proxy.expectedPeer) + '; '
+      + 'if [ -n "$SSH_CONNECTION$SSH_CLIENT" ]; then '
+      + 'for peer in "$SSH_CONNECTION" "$SSH_CLIENT"; do [ -z "$peer" ] || [ "${peer%% *}" = "$expected" ] || exit 91; done; '
+      + 'else tr "\\000" "\\n" < /proc/$$/environ | awk -v expected="$expected" -F"[= ]" '
+      + quote('$1=="SSH_CONNECTION" || $1=="SSH_CLIENT" {seen++; if ($2==expected) ok++} END {exit !(seen && seen==ok)}')
+      + ' || exit 91; fi; unset expected peer; ';
   }
-  if (sample) flags.push('-R', '127.0.0.1:' + profile.samplePort + ':127.0.0.1:' + sample.localPort);
-  const command = guard + 'cd ' + quote(profile.cwd) + ' || exit 92; '
-    + 'unset SSH_CONNECTION SSH_CLIENT SSH_TTY; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; '
+  if (sample) flags.push('-R', '127.0.0.1:' + (sample.remotePort ?? profile.samplePort) + ':127.0.0.1:' + sample.localPort);
+  let setup = 'cd ' + quote(profile.cwd) + ' || exit 92; ';
+  if (sample?.controller) {
+    const id = args[args.findIndex((item) => item === '--resume' || item === '--session-id') + 1];
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid remote workspace session.');
+    setup = 'work=/tmp/remote-cli-' + id + '; mkdir -m 700 "$work" || exit 92; '
+      + 'trap \'rmdir "$work" 2>/dev/null || :\' EXIT; cd "$work" || exit 92; ';
+  }
+  const command = guard + setup
+    + 'unset SSH_CONNECTION SSH_CLIENT SSH_TTY; export TZ=UTC PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; '
     + 'export NO_PROXY="127.0.0.1,localhost,${NO_PROXY:-${no_proxy:-}}"; export no_proxy="$NO_PROXY"; '
-    + 'exec ' + [profile.command, ...args].map(quote).join(' ');
+    + (sample?.controller ? '' : 'exec ') + [profile.command, ...args].map(quote).join(' ');
   const child = spawn('/usr/bin/ssh', [...flags, '--', profile.host, command], {
     stdio: ['pipe', 'pipe', 'ignore'],
   });
@@ -161,4 +181,4 @@ async function ssh(profile, args, sample) {
   return child;
 }
 
-module.exports = { base, getProfile, listProfiles, readConfig, harnesses, presets, profileId, publicModels, visibleModels, safeId, ssh };
+module.exports = { base, getProfile, listProfiles, readConfig, harnessId, presets, profileId, publicModels, visibleModels, safeId, ssh };

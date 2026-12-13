@@ -328,3 +328,60 @@ test('OpenCode applies its profile allowlist before a prompt and preserves model
     assert.deepEqual((await agent.prompt('Synthetic request')).usage, { inputTokens: 6, outputTokens: 4 });
   } finally { agent.close(); }
 });
+
+test('Claude controller stays connected only on confirmed missing host tools', async () => {
+  const workspace = { controller: true, name: 'cindy_exec', tools: [{ name: 'Bash' }, { name: 'Read' }],
+    url: 'http://127.0.0.1:4444/mcp' };
+  const allowed = workspace.tools.map(({ name }) => 'mcp__cindy_exec__' + name);
+  const init = { type: 'system', subtype: 'init', tools: allowed };
+  const use = (name, id = 'a') => ({ type: 'assistant', message: {
+    content: [{ type: 'tool_use', id, name, input: { command: 'private-fixture' } }] } });
+  const result = (id, content, error = true) => ({ type: 'user', message: {
+    content: [{ type: 'tool_result', tool_use_id: id, is_error: error, content }] } });
+  const missing = (name) => '<tool_use_error>Error: No such tool available: ' + name + '. Tool disabled.</tool_use_error>';
+  const done = { type: 'result', subtype: 'success', result: 'continued', usage: { output_tokens: 12 } };
+  async function run(events, ok) {
+    const seen = [];
+    let killed = false;
+    routes.claude = (args) => {
+      if (args.includes('--no-session-persistence')) return child((raw, send, close) => close());
+      assert.equal(args[args.indexOf('--tools') + 1], '');
+      assert.equal(args[args.indexOf('--allowedTools') + 1], allowed.join(','));
+      assert(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'));
+      const proc = child((raw, send) => {
+        for (const event of [...events, done]) {
+          if (killed) break;
+          send(event);
+        }
+        if (!killed) finish();
+      });
+      // The fixture uses kill for normal EOF as well. Track explicit adapter kills separately.
+      const finish = proc.kill;
+      proc.kill = () => { killed = true; finish(); };
+      return proc;
+    };
+    const agent = await claude.start(profiles.getProfile('claude'), workspace, (type, data) => seen.push({ type, ...data }));
+    try {
+      await agent.open();
+      if (ok) {
+        const reply = await agent.prompt('fixture');
+        assert.equal(reply.output, 'continued');
+        assert.equal(reply.usage.outputTokens, 12);
+        assert.equal(killed, false);
+        assert.equal(seen.filter(x => x.type === 'tool_call_update' && x.status === 'failed').length, 2);
+      } else {
+        await assert.rejects(agent.prompt('fixture'), /controller|host tool/i);
+      }
+      assert(!JSON.stringify(seen).includes('private-fixture'));
+    } finally { agent.close(); }
+  }
+  await run([init, use('Bash'), use('Read', 'b'), result('b', [{ type: 'text', text: missing('Read') }]),
+    result('a', missing('Bash')), use(allowed[0], 'c'), result('c', 'ok', false)], true);
+  for (const cases of [
+    [{ ...init, tools: [...allowed, 'Bash'] }], [init, use('mcp__foreign__Bash')],
+    [use('Bash'), result('a', missing('Bash'))], [init, use('Bash')],
+    [init, use('Bash'), result('a', missing('Read'))], [init, use('Bash'), result('a', missing('Bash'), false)],
+    [init, use('Bash'), result('a', 'permission denied')], [init, use('Bash'), result('wrong', missing('Bash'))],
+    [init, use('Bash'), use(allowed[0]), result('a', missing('Bash'))],
+  ]) await run(cases, false);
+});
